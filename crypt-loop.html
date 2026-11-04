@@ -29,6 +29,7 @@ body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);
 .hpbar span{position:absolute;inset:0;display:grid;place-items:center;font-size:10px;line-height:1}
 .time{font-size:20px;font-variant-numeric:tabular-nums}
 .small{font-size:10px;color:var(--dim)}
+.relics{max-width:min(180px,38vw);line-height:1.5;color:var(--boss)}
 .right{display:flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
 .bossbar{align-self:center;width:min(420px,70vw);display:flex;flex-direction:column;gap:4px;align-items:center;font-family:var(--f-pixel);font-size:12px;color:var(--boss);text-shadow:2px 2px 0 var(--shadow)}
 .bossbar .bar{width:100%;height:10px}
@@ -65,6 +66,7 @@ body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);
 .dmg{position:absolute;left:0;top:0;opacity:0;transform:translate(-50%,-50%);font-family:var(--f-pixel);font-size:14px;color:#fff;text-shadow:2px 2px 0 var(--shadow);white-space:nowrap;will-change:transform,opacity}
 .dmg.kill{color:var(--gold);font-size:19px}
 .dmg.hurt{color:var(--hp);font-size:22px}
+.dmg.heal{color:var(--xp);font-size:19px}
 .toast{position:absolute;left:50%;top:24%;transform:translateX(-50%);font-family:var(--f-pixel);font-size:clamp(18px,4vw,30px);color:var(--gold);text-shadow:3px 3px 0 var(--shadow);pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;width:min(90vw,640px)}
 .toast small{display:block;font-family:var(--f-body);font-size:15px;color:var(--ink);text-wrap:balance}
 .toast.on{opacity:1}
@@ -95,6 +97,7 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
 .card[disabled]{cursor:default}
 .card .k{font-family:var(--f-pixel);font-size:11px;color:var(--dim)}
 .card .nm{font-family:var(--f-pixel);font-size:16px;color:var(--gold)}
+.card.relic .nm{color:var(--boss)}
 .card .ds{font-size:13px;line-height:1.4}
 .card .st{font-family:var(--f-pixel);font-size:10px;color:var(--dim);line-height:1.6}
 .card .act{font-family:var(--f-pixel);font-size:11px;padding:4px 8px;background:var(--line)}
@@ -139,6 +142,7 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
       <div class="col">
         <div id="lvl">LV 1</div>
         <div class="hpbar"><i id="hpfill"></i><span id="hptext">10/10</span></div>
+        <div class="small relics" id="relics"></div>
       </div>
       <div class="col c"><div class="time" id="time">04:00</div><div class="small" id="floorlbl">FLOOR 1</div></div>
       <div class="right"><span><span class="gold" id="kills">0</span> KILLS</span><button class="hudbtn" id="pausebtn" aria-label="พักเกม">II</button></div>
@@ -180,8 +184,8 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
 
   <div class="screen" id="level" hidden>
     <div class="panel">
-      <h2>LEVEL UP</h2>
-      <p class="sub">เลือกพลัง 1 อย่าง (กด 1 / 2 / 3 ได้)</p>
+      <h2 id="levelh">LEVEL UP</h2>
+      <p class="sub" id="levelsub">เลือกพลัง 1 อย่าง (กด 1 / 2 / 3 ได้)</p>
       <div class="cards" id="cards"></div>
     </div>
   </div>
@@ -870,11 +874,23 @@ const UPG = [
   { id: 'regen', name: 'MEND', desc: 'ฟื้น 1 HP ทุก 6 วินาที', max: 3, apply() { S.regen += 1 / 6; } }
 ];
 const eligible = () => UPG.filter(u => (!u.cls || u.cls.includes(S.cls)) && (S.picks[u.id] || 0) < u.max);
+// relics: unique per run, found in chests. Effects are hooked in hurt(), damagePlayer(), useSkill() and update().
+const RELICS = [
+  { id: 'volatile', relic: true, name: 'VOLATILE', desc: 'ศัตรูที่ตายจะระเบิดใส่ตัวรอบๆ' },
+  { id: 'berserk', relic: true, name: 'BERSERK', desc: 'HP เหลือครึ่งหนึ่งหรือน้อยกว่า ดาเมจ ×2' },
+  { id: 'vampire', relic: true, name: 'VAMPIRE', desc: 'ล้มครบทุก 20 ตัว ฟื้น 1 HP' },
+  { id: 'nova', relic: true, name: 'NOVA', desc: 'ทุก 6 วินาที คลื่นพลังซัดศัตรูรอบตัว' },
+  { id: 'phoenix', relic: true, name: 'PHOENIX', desc: 'ตายครั้งแรกของรอบ จะฟื้นที่ HP ครึ่งหลอดพร้อมระเบิดไล่ศัตรู' },
+  { id: 'rush', relic: true, name: 'RUSH', desc: 'ท่าพิเศษ (Space) คูลดาวน์ลด 40%' }
+];
+const relicPool = () => RELICS.filter(r => !S.relics[r.id]);
+const CHEST_FIRST = 40, CHEST_EVERY = 55; // seconds until the first chest / after one is opened
 
 /* ================= state ================= */
 let cur = town, curCol = townCol;
 let enemies = [], bullets = [], ebullets = [], gems = [], parts = [], blades = [], slashes = [], dying = [];
 let hitStop = 0, lastBossStop = 0; // seconds of frozen simulation / last boss-hit freeze time
+let chest = null; // the single relic chest on the floor: { g, x, z, t }
 let S = null, mode = 'title', shake = 0, hurtA = 0, faceAngle = 0, opts = [], nearSpot = null, shopId = null, resetArm = false;
 let goldShown = save.gold, goldTween = null;
 const bulletGeo = G(.24, .24, .24), bulletMat = GLOW(0x9ff7ff, 2.2), arrowGeo = G(.07, .07, .55), ebGeo = G(.3, .3, .3), ebMat = GLOW(0xff3d6e, 2.2);
@@ -979,6 +995,7 @@ function dropGem(x, z, v) {
 }
 function hurt(e, dmg, kx, kz) {
   if (e.dead || S.won) return;
+  if (S.relics.berserk && S.hp <= S.maxHp / 2) dmg *= 2;
   e.hp -= dmg; e.flash = .08; e.mat.emissive.setHex(0xffffff);
   e.x += kx; e.z += kz;
   const now = clock.elapsedTime, top = e.type === 'boss' ? 3.8 : e.type === 'golem' ? 2.4 : e.baseY + .9;
@@ -996,8 +1013,58 @@ function hurt(e, dmg, kx, kz) {
   burst(e.x, e.baseY + .4, e.z, e.color, e.type === 'boss' ? 40 : e.type === 'golem' ? 22 : 9, e.type === 'boss' ? 2 : 1);
   dropGem(e.x, e.z, e.xp);
   if (e.type === 'golem') { S.golems++; shake = Math.max(shake, .3); }
+  if (S.relics.vampire && S.kills % 20 === 0 && S.hp < S.maxHp) {
+    S.hp++;
+    dmgNum(player.position.x, 1.9, player.position.z, '+1', 'heal');
+  }
+  if (S.relics.volatile && e.type !== 'boss') explode(e.x, e.z);
   if (e.type === 'boss') victory();
 }
+// volatile relic: chains through packed enemies, capped so a swarm can't recurse unboundedly
+function explode(x, z) {
+  if (S.chain >= 4) return;
+  S.chain++;
+  for (const o of enemies) {
+    if (o.dead || o.spawnT > 0) continue;
+    if (Math.hypot(o.x - x, o.z - z) < 1.7 + o.r) hurt(o, S.dmg * .8, 0, 0);
+  }
+  burst(x, .6, z, 0xffa53d, 10, 1.3);
+  S.chain--;
+}
+// nova relic: shockwave around the player, only fires when something is in range
+function nova() {
+  const px = player.position.x, pz = player.position.z;
+  const hit = enemies.filter(o => !o.dead && o.spawnT <= 0 && Math.hypot(o.x - px, o.z - pz) < 4.5 + o.r);
+  if (!hit.length) return false;
+  for (const o of hit) {
+    const dx = o.x - px, dz = o.z - pz, d = Math.hypot(dx, dz) || 1;
+    hurt(o, S.dmg * 2, dx / d * o.kb * 3, dz / d * o.kb * 3);
+  }
+  burst(px, .5, pz, 0x9ff7ff, 18, 1.6);
+  audio.play('bigKill');
+  shake = Math.max(shake, .1);
+  return true;
+}
+const chestBeam = GLOW(0xf2b445, 1.6);
+function spawnChest() {
+  const [x, z] = spawnPos(4), g = new THREE.Group(), inner = new THREE.Group();
+  inner.add(box(.9, .5, .65, M.wood, 0, .25, 0));
+  inner.add(box(.94, .2, .7, M.goldm, 0, .6, 0));
+  inner.add(box(.16, .2, .04, M.gem, 0, .45, .34, false));
+  g.add(inner, box(.1, 5, .1, chestBeam, 0, 3, 0, false));
+  g.position.set(x, 0, z);
+  cur.add(g);
+  chest = { g, inner, x, z, t: 0 };
+  if (!S.warnChest) { S.warnChest = true; toast('CHEST', 'หีบสมบัติโผล่ในสุสาน เดินไปเปิดเพื่อรับของวิเศษ'); }
+}
+function openChest() {
+  cur.remove(chest.g);
+  burst(chest.x, .8, chest.z, 0xf2b445, 20, 1.4);
+  chest = null; S.chestCd = CHEST_EVERY;
+  audio.play('buy');
+  openLevel(true);
+}
+function renderRelics() { ui.relics.textContent = RELICS.filter(r => S.relics[r.id]).map(r => r.name).join(' · '); }
 function victory() {
   S.won = true; S.endT = 2.4; S.inv = 99; shake = .8;
   audio.play('victory'); audio.music(null);
@@ -1012,6 +1079,17 @@ function damagePlayer(n) {
   dmgNum(player.position.x, 1.9, player.position.z, '-' + n, 'hurt');
   hitStop = Math.max(hitStop, .07);
   burst(player.position.x, .8, player.position.z, 0xe24a5d, 6);
+  if (S.hp <= 0 && S.relics.phoenix && !S.revived) {
+    S.revived = true; S.hp = Math.ceil(S.maxHp / 2); S.inv = 2; shake = .6;
+    const px = player.position.x, pz = player.position.z;
+    for (const o of enemies) {
+      const dx = o.x - px, dz = o.z - pz, d = Math.hypot(dx, dz) || 1;
+      if (!o.dead && o.spawnT <= 0 && d < 5 + o.r) hurt(o, S.dmg * 3, dx / d * o.kb * 5, dz / d * o.kb * 5);
+    }
+    burst(px, 1, pz, 0xffa53d, 30, 1.8);
+    toast('PHOENIX', 'ฟื้นคืนชีพ!');
+    return;
+  }
   if (S.hp <= 0) {
     S.hp = 0;
     audio.play('death');
@@ -1122,7 +1200,8 @@ function useSkill() {
     S.dash = { kind: sk.id, t, vx: dx * sp, vz: dz * sp, dx, dz, hit: new Set() };
     S.inv = Math.max(S.inv, t + .1);
   }
-  S.skillCd = sk.cd;
+  S.skillMax = sk.cd * (S.relics.rush ? .6 : 1);
+  S.skillCd = S.skillMax;
   audio.play(sk.id);
 }
 function dashStep(dt) {
@@ -1213,7 +1292,7 @@ host.addEventListener('pointercancel', endJoy);
 const ui = {
   xp: $('xpfill'), hp: $('hpfill'), hpT: $('hptext'), lvl: $('lvl'), time: $('time'), kills: $('kills'), floorlbl: $('floorlbl'),
   bossbar: $('bossbar'), bossfill: $('bossfill'), hurt: $('hurt'), toast: $('toast'),
-  skill: $('skillbtn'), skcd: $('skcd'), skname: $('skname'), settings: $('settings'), fps: $('fps'),
+  relics: $('relics'), skill: $('skillbtn'), skcd: $('skcd'), skname: $('skname'), settings: $('settings'), fps: $('fps'),
   dhud: $('dhud'), thud: $('thud'), gold: $('goldtxt'), clstxt: $('clstxt'), depthtxt: $('depthtxt'), prompt: $('prompt'), labels: $('labels'),
   title: $('title'), shop: $('shop'), shopbody: $('shopbody'), level: $('level'), pause: $('pause'), summary: $('summary'), cards: $('cards')
 };
@@ -1359,16 +1438,18 @@ ui.shopbody.addEventListener('click', e => {
 });
 
 /* ----- level up ----- */
-function openLevel() {
+function openLevel(relic = false) {
   mode = 'level';
   audio.play('levelup');
-  opts = eligible().sort(() => Math.random() - .5).slice(0, 3);
+  opts = (relic ? relicPool() : eligible()).sort(() => Math.random() - .5).slice(0, 3);
   if (!opts.length) opts = [UPG.find(u => u.id === 'hp')];
+  $('levelh').textContent = relic ? 'RELIC' : 'LEVEL UP';
+  $('levelsub').textContent = relic ? 'เปิดหีบได้ของวิเศษ เลือก 1 อย่าง (กด 1 / 2 / 3 ได้)' : 'เลือกพลัง 1 อย่าง (กด 1 / 2 / 3 ได้)';
   ui.cards.innerHTML = '';
   opts.forEach((u, i) => {
     const lv = S.picks[u.id] || 0, b = document.createElement('button');
-    b.className = 'card'; b.type = 'button';
-    b.innerHTML = `<span class="k">[${i + 1}]</span><span class="nm">${u.name}</span><span class="ds">${u.desc}</span><span class="pips">${pips(lv + 1, u.max)}</span>`;
+    b.className = 'card' + (u.relic ? ' relic' : ''); b.type = 'button';
+    b.innerHTML = `<span class="k">[${i + 1}]</span><span class="nm">${u.name}</span><span class="ds">${u.desc}</span>` + (u.relic ? '' : `<span class="pips">${pips(lv + 1, u.max)}</span>`);
     b.addEventListener('click', () => pick(u));
     ui.cards.appendChild(b);
   });
@@ -1377,9 +1458,12 @@ function openLevel() {
 }
 function pick(u) {
   if (mode !== 'level') return;
-  S.picks[u.id] = (S.picks[u.id] || 0) + 1;
-  u.apply(); syncBlades();
-  S.pending--;
+  if (u.relic) { S.relics[u.id] = true; renderRelics(); toast(u.name, u.desc); }
+  else {
+    S.picks[u.id] = (S.picks[u.id] || 0) + 1;
+    u.apply(); syncBlades();
+    S.pending--;
+  }
   if (S.pending > 0) openLevel();
   else { ui.level.hidden = true; mode = 'play'; blurFocus(); }
 }
@@ -1398,6 +1482,7 @@ function clearAll() {
   for (const p of parts) p.o.parent && p.o.parent.remove(p.o);
   for (const s of slashes) { s.g.parent && s.g.parent.remove(s.g); s.geo.dispose(); s.mat.dispose(); }
   for (const m of blades) m.parent && m.parent.remove(m);
+  if (chest) { chest.g.parent && chest.g.parent.remove(chest.g); chest = null; }
   enemies = []; bullets = []; ebullets = []; gems = []; parts = []; slashes = []; blades = []; dying = [];
 }
 function goTown(coins) {
@@ -1432,6 +1517,7 @@ function startRun() {
     maxHp: c.hp + 2 * save.up.temple, speed: c.speed, dmg: c.dmg * (1 + .1 * save.up.smith), rate: c.rate,
     multi: 1, pierce: c.weapon === 'arrow' ? 2 : 0, blast: 0, arc: 2.1, reach: 2.1, whirl: 0, swings: 0,
     orbit: 0, magnet: 2.2, regen: 0, atkCd: .3, spawnCd: .5, inv: 0, regAcc: 0, orbitAng: 0, picks: {}, pending: 0,
+    relics: {}, chestCd: CHEST_FIRST, novaCd: 0, revived: false, chain: 0, skillMax: 0, warnChest: false,
     skillCd: 0, dash: null, wave: 0, boss: null, won: false, endT: 0, warnBat: false, warnGolem: false, warnBoss: false
   };
   S.hp = S.maxHp;
@@ -1443,7 +1529,7 @@ function startRun() {
     S.picks[u.id] = (S.picks[u.id] || 0) + 1; u.apply(); got.push(u.name);
   }
   S.hp = S.maxHp;
-  syncBlades();
+  syncBlades(); renderRelics();
   player.position.set(0, 0, 0); player.visible = true;
   camTarget.set(0, 0, 0);
   hideScreens();
@@ -1628,6 +1714,8 @@ function update(dt) {
   if (S.dash) player.visible = true;
   if (S.regen > 0 && S.hp < S.maxHp) { S.regAcc += S.regen * dt; if (S.regAcc >= 1) { S.regAcc -= 1; S.hp = Math.min(S.maxHp, S.hp + 1); } }
 
+  if (S.relics.nova) { S.novaCd -= dt; if (S.novaCd <= 0 && nova()) S.novaCd = 6; }
+
   // attack
   S.atkCd -= dt;
   if (S.atkCd <= 0 && (S.weapon === 'slash' ? swing() : shoot())) S.atkCd = 1 / S.rate;
@@ -1754,6 +1842,17 @@ function update(dt) {
     if (d < .55) { g.dead = true; cur.remove(g.m); audio.play('gem'); gainXp(g.v); }
   }
   gems = gems.filter(g => !g.dead);
+
+  // relic chest: spawns on a timer while the pool isn't empty, one at a time
+  if (chest) {
+    chest.t += dt;
+    chest.inner.position.y = Math.sin(chest.t * 3) * .08 + .08;
+    chest.inner.rotation.y += dt;
+    if (mode === 'play' && Math.hypot(px - chest.x, pz - chest.z) < 1) openChest();
+  } else if (!S.boss && relicPool().length) {
+    S.chestCd -= dt;
+    if (S.chestCd <= 0) spawnChest();
+  }
 }
 
 // dead enemies squash flat in updateFx() and are only removed/disposed when that animation ends
@@ -1867,7 +1966,7 @@ function skillUi() {
   lastSk = key;
   ui.skill.classList.toggle('ready', left <= 0);
   ui.skname.textContent = left > 0 ? Math.ceil(left) : sk.en;
-  ui.skcd.style.height = (left / sk.cd * 100) + '%';
+  ui.skcd.style.height = (left / (S.skillMax || sk.cd) * 100) + '%';
 }
 
 let lastHud = '';
@@ -1935,10 +2034,11 @@ frame();
 
 /* test hook: only exists when the page is opened with ?dbg (see CLAUDE.md) */
 if (/[?&]dbg\b/.test(location.search)) window.__dbg = {
-  startRun, useSkill, spawnBoss, addEnemy, hurt, save, player, ui, camera, audio, dmgPool,
+  startRun, useSkill, spawnBoss, addEnemy, hurt, nova, openChest, save, player, ui, camera, audio, dmgPool,
   tick(n = 1) { for (let i = 0; i < n; i++) { if (mode === 'play') update(1 / 30); updateFx(1 / 30); } hud(); skillUi(); },
   setCls(c) { save.cls = c; setHero(c); },
   get S() { return S; }, get mode() { return mode; }, get nb() { return bullets.length; }, get enemies() { return enemies; },
+  get chest() { return chest; }, get chestAt() { return chest && [chest.x, chest.z]; },
   get dying() { return dying.length; }, get hitStop() { return hitStop; }, get sceneKids() { return cur.children.length; },
   settings, glowMats, get fxOn() { return fxOn; }, get hasPost() { return !!post; }
 };
