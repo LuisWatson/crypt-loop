@@ -98,6 +98,8 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
 .card .k{font-family:var(--f-pixel);font-size:11px;color:var(--dim)}
 .card .nm{font-family:var(--f-pixel);font-size:16px;color:var(--gold)}
 .card.relic .nm{color:var(--boss)}
+.card.locked{opacity:.45}
+.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .card .ds{font-size:13px;line-height:1.4}
 .card .st{font-family:var(--f-pixel);font-size:10px;color:var(--dim);line-height:1.6}
 .card .act{font-family:var(--f-pixel);font-size:11px;padding:4px 8px;background:var(--line)}
@@ -126,6 +128,7 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
 @media (max-width:560px){
   .cards{grid-template-columns:1fr}
   .card{flex-direction:row;flex-wrap:wrap;justify-content:center}
+  .cards.two .card{flex-direction:column}
   .panel{padding:18px}
 }
 @media (prefers-reduced-motion:reduce){.toast{transition:none}.sum > *{animation:none}}
@@ -241,12 +244,12 @@ const BOSS_T = 240;
 
 /* ================= save ================= */
 const SAVE_KEY = 'crypt-loop-save-v1';
-const defSave = () => ({ gold: 0, up: { smith: 0, temple: 0, tower: 0 }, unlocked: { mage: true, knight: true, ranger: false }, cls: 'mage', depth: 1, floor: 1, runs: 0, best: null });
+const defSave = () => ({ gold: 0, up: { smith: 0, temple: 0, tower: 0 }, tal: { mage: {}, knight: {}, ranger: {} }, unlocked: { mage: true, knight: true, ranger: false }, cls: 'mage', depth: 1, floor: 1, runs: 0, best: null });
 function loadSave() {
   const d = defSave();
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (s) return Object.assign(d, s, { up: Object.assign(d.up, s.up), unlocked: Object.assign(d.unlocked, s.unlocked) });
+    if (s) return Object.assign(d, s, { up: Object.assign(d.up, s.up), tal: Object.assign(d.tal, s.tal), unlocked: Object.assign(d.unlocked, s.unlocked) });
   } catch (e) {}
   return d;
 }
@@ -853,6 +856,40 @@ const META = {
   temple: { en: 'TEMPLE', th: 'โบสถ์', desc: 'รับพร HP เริ่มต้น +2 ต่อเลเวล', max: 8, cost: l => Math.round(50 * Math.pow(1.5, l)), eff: l => `HP +${l * 2}` },
   tower:  { en: 'TOWER', th: 'หอเวท', desc: 'เริ่มแต่ละรอบพร้อมพลังสุ่ม 1 อย่างต่อเลเวล', max: 3, cost: l => [160, 400, 900][l], eff: l => `เริ่มพร้อมพลัง ${l} อย่าง` }
 };
+// Guild talents, per class: two branches of three, listed row by row (A1, B1, A2, B2, A3, B3). A talent needs its `req`
+// parent bought at least once. apply(level) runs in startRun() on the fresh S, before the tower's random picks.
+const mkTalent = (id, name, desc, max, tier, req, apply) =>
+  ({ id, name, desc, max, tier, req, apply, cost: l => Math.round([40, 80, 160][tier - 1] * Math.pow(1.5, l)) });
+const TALENTS = {
+  mage: [
+    mkTalent('m_dmg', 'ARCANE FOCUS', 'ดาเมจเริ่มต้น +8% ต่อเลเวล', 3, 1, null, l => { S.dmg *= 1 + .08 * l; }),
+    mkTalent('m_spd', 'QUICK STEP', 'เดินเร็ว +6% ต่อเลเวล', 3, 1, null, l => { S.speed *= 1 + .06 * l; }),
+    mkTalent('m_multi', 'OVERCHANNEL', 'เริ่มรอบยิงเพิ่ม +1 ลูกต่อเลเวล', 2, 2, 'm_dmg', l => { S.multi += l; }),
+    mkTalent('m_cd', 'BLINK MASTERY', 'คูลดาวน์ท่า Space ลด 12% ต่อเลเวล', 3, 2, 'm_spd', l => { S.cdMul *= 1 - .12 * l; }),
+    mkTalent('m_blast', 'CHAIN BLAST', 'เริ่มรอบพร้อมเวทระเบิด +1 ต่อเลเวล', 2, 3, 'm_multi', l => { S.blast += l; }),
+    mkTalent('m_hp', 'MANA SHIELD', 'HP เริ่มต้น +2 ต่อเลเวล', 2, 3, 'm_cd', l => { S.maxHp += 2 * l; })
+  ],
+  knight: [
+    mkTalent('k_dmg', 'IRON ARM', 'ดาเมจเริ่มต้น +8% ต่อเลเวล', 3, 1, null, l => { S.dmg *= 1 + .08 * l; }),
+    mkTalent('k_hp', 'TOUGH HIDE', 'HP เริ่มต้น +2 ต่อเลเวล', 3, 1, null, l => { S.maxHp += 2 * l; }),
+    mkTalent('k_arc', 'SWEEPING', 'ฟันกว้างและไกลขึ้นตั้งแต่เริ่ม ต่อเลเวล', 2, 2, 'k_dmg', l => { S.arc += .35 * l; S.reach += .25 * l; }),
+    mkTalent('k_cd', 'CHARGE MASTERY', 'คูลดาวน์ท่า Space ลด 12% ต่อเลเวล', 3, 2, 'k_hp', l => { S.cdMul *= 1 - .12 * l; }),
+    mkTalent('k_whirl', 'CYCLONE', 'เริ่มรอบพร้อมฟันหมุน 360° บ่อยขึ้น', 1, 3, 'k_arc', l => { S.whirl += l; }),
+    mkTalent('k_regen', 'FORTITUDE', 'ฟื้น HP เองช้าๆ ต่อเลเวล', 2, 3, 'k_cd', l => { S.regen += l / 8; })
+  ],
+  ranger: [
+    mkTalent('r_dmg', 'SHARP TIPS', 'ดาเมจเริ่มต้น +8% ต่อเลเวล', 3, 1, null, l => { S.dmg *= 1 + .08 * l; }),
+    mkTalent('r_spd', 'FLEET FOOT', 'เดินเร็ว +6% ต่อเลเวล', 3, 1, null, l => { S.speed *= 1 + .06 * l; }),
+    mkTalent('r_pierce', 'PIERCING', 'ธนูทะลุเพิ่ม +1 ตัวต่อเลเวล', 2, 2, 'r_dmg', l => { S.pierce += l; }),
+    mkTalent('r_cd', 'LEAP MASTERY', 'คูลดาวน์ท่า Space ลด 12% ต่อเลเวล', 3, 2, 'r_spd', l => { S.cdMul *= 1 - .12 * l; }),
+    mkTalent('r_multi', 'VOLLEY', 'เริ่มรอบยิงเพิ่ม +1 ดอก', 1, 3, 'r_pierce', l => { S.multi += l; }),
+    mkTalent('r_rate', 'EAGLE EYE', 'ยิงเร็วขึ้น +10% ต่อเลเวล', 2, 3, 'r_cd', l => { S.rate *= 1 + .1 * l; })
+  ]
+};
+function applyTalents() {
+  const tl = save.tal[S.cls];
+  for (const t of TALENTS[S.cls]) { const l = tl[t.id] || 0; if (l) t.apply(l); }
+}
 const DEF = {
   slime: { hp: 4, speed: 1.9, r: .42, dmg: 1, xp: 1, kb: .35, color: 0x6fd36a },
   bat:   { hp: 2.5, speed: 3.5, r: .3, dmg: 1, xp: 1, kb: .5, color: 0xa368e0 },
@@ -1232,7 +1269,7 @@ function swing() {
   const a = Math.atan2(tgt.x - px, tgt.z - pz);
   audio.play('slash');
   S.swings++;
-  const full = S.whirl > 0 && S.swings % (5 - S.whirl) === 0;
+  const full = S.whirl > 0 && S.swings % Math.max(2, 5 - S.whirl) === 0; // whirl from upgrades (3) + talent (1) must not reach every swing
   const arc = full ? TAU : S.arc;
   for (const e of enemies) {
     if (e.dead || e.spawnT > 0) continue;
@@ -1291,7 +1328,7 @@ function useSkill() {
     S.dash = { kind: sk.id, t, vx: dx * sp, vz: dz * sp, dx, dz, hit: new Set() };
     S.inv = Math.max(S.inv, t + .1);
   }
-  S.skillMax = sk.cd * (S.relics.rush ? .6 : 1);
+  S.skillMax = sk.cd * S.cdMul * (S.relics.rush ? .6 : 1);
   S.skillCd = S.skillMax;
   audio.play(sk.id);
 }
@@ -1452,8 +1489,9 @@ function interact() {
   if (!nearSpot) return;
   openShop(nearSpot.id);
 }
+let guildView = 'main'; // 'main' (classes) or 'talents'
 function openShop(id) {
-  mode = 'shop'; shopId = id; resetArm = false;
+  mode = 'shop'; shopId = id; resetArm = false; guildView = 'main';
   keys.clear(); resetJoy();
   ui.prompt.hidden = true;
   renderShop();
@@ -1474,6 +1512,17 @@ function renderShop() {
       <div class="pips big">${pips(l, m.max)}</div>
       <p class="note">ตอนนี้: ${l ? m.eff(l) : 'ยังไม่ได้อัพ'}${max ? '' : ` → ถัดไป: ${m.eff(l + 1)}`}</p>
       <button class="btn" data-act="buy" ${max || save.gold < c ? 'disabled' : ''}><span>${max ? 'เลเวลสูงสุดแล้ว' : `อัพเกรด · ${c} ทอง`}</span></button>`;
+  } else if (id === 'guild' && guildView === 'talents') {
+    const tl = save.tal[save.cls], list = TALENTS[save.cls];
+    h = `<h2>TALENTS</h2><p class="sub">${CLS[save.cls].th} · ทองที่มี <span class="gold">${save.gold}</span></p>
+      <p class="note">ซื้อต้นสายก่อนถึงจะปลดล็อกตัวถัดไป (แถวล่างต้องมีแถวบนของสายเดียวกัน) · ใช้กับอาชีพนี้เท่านั้น เปลี่ยนอาชีพเพื่อดูสายอื่น</p><div class="cards two">`;
+    for (const t of list) {
+      const l = tl[t.id] || 0, locked = t.req && !(tl[t.req] > 0), full = l >= t.max, c = full ? 0 : t.cost(l);
+      const act = locked ? 'ต้องมี ' + list.find(x => x.id === t.req).name : full ? 'เต็มแล้ว' : `อัพ · ${c} ทอง`;
+      h += `<button class="card ${full ? 'sel' : ''} ${locked ? 'locked' : ''}" data-act="tal" data-v="${t.id}" ${locked || full || save.gold < c ? 'disabled' : ''}>
+        <span class="nm">${t.name}</span><span class="ds">${t.desc}</span><span class="pips">${pips(l, t.max)}</span><span class="act">${act}</span></button>`;
+    }
+    h += `</div><button class="btn ghost" data-act="tback"><span>กลับไปกิลด์</span></button>`;
   } else if (id === 'guild') {
     h = `<h2>GUILD</h2><p class="sub">เลือกอาชีพก่อนลงสุสาน · ทองที่มี <span class="gold">${save.gold}</span></p><div class="cards">`;
     for (const k of Object.keys(CLS)) {
@@ -1484,7 +1533,8 @@ function renderShop() {
         <span class="nm">${c.en}</span><span class="ds">${c.th}<br>${c.desc}<br>Space: ${c.skill.th}</span>
         <span class="st">HP ${c.hp} · SPD ${c.speed}<br>DMG ${c.dmg} · RATE ${c.rate}</span><span class="act">${act}</span></button>`;
     }
-    h += `</div><button class="btn ghost" data-act="reset"><span>${resetArm ? 'กดอีกครั้งเพื่อลบเซฟทั้งหมด' : 'ลบเซฟ เริ่มใหม่หมด'}</span></button>`;
+    h += `</div><button class="btn" data-act="talents"><span>ทาเลนต์ของ${CLS[save.cls].th}</span></button>
+      <button class="btn ghost" data-act="reset"><span>${resetArm ? 'กดอีกครั้งเพื่อลบเซฟทั้งหมด' : 'ลบเซฟ เริ่มใหม่หมด'}</span></button>`;
   } else if (id === 'portal') {
     const fl = save.floor;
     h = `<h2>PORTAL</h2><p class="sub">เลือกชั้นที่จะลง · อาชีพ: ${CLS[save.cls].th}</p><div class="chips">`;
@@ -1518,6 +1568,17 @@ ui.shopbody.addEventListener('click', e => {
     toast(c.en, 'ปลดล็อก' + c.th + 'แล้ว');
   } else if (act === 'cls') {
     save.cls = v; persist(); setHero(v); refreshTownHud();
+  } else if (act === 'talents') {
+    guildView = 'talents';
+  } else if (act === 'tback') {
+    guildView = 'main';
+  } else if (act === 'tal') {
+    const t = TALENTS[save.cls].find(x => x.id === v), tl = save.tal[save.cls], l = t ? tl[v] || 0 : 0;
+    if (!t || l >= t.max || save.gold < t.cost(l) || (t.req && !(tl[t.req] > 0))) return;
+    save.gold -= t.cost(l); tl[v] = l + 1; persist(); setGold(save.gold, false);
+    burst(player.position.x, 1.2, player.position.z, 0xf2b445, 12);
+    audio.play('buy');
+    toast(t.name + ' LV ' + tl[v], t.desc);
   } else if (act === 'floor') {
     save.floor = +v; persist();
   } else if (act === 'reset') {
@@ -1609,9 +1670,10 @@ function startRun() {
     multi: 1, pierce: c.weapon === 'arrow' ? 2 : 0, blast: 0, arc: 2.1, reach: 2.1, whirl: 0, swings: 0,
     orbit: 0, magnet: 2.2, regen: 0, atkCd: .3, spawnCd: .5, inv: 0, regAcc: 0, orbitAng: 0, picks: {}, pending: 0,
     relics: {}, chestCd: CHEST_FIRST, novaCd: 0, revived: false, chain: 0, skillMax: 0, warnChest: false,
-    elites: 0, seen: {},
+    elites: 0, seen: {}, cdMul: 1,
     skillCd: 0, dash: null, wave: 0, boss: null, won: false, endT: 0, warnBat: false, warnGolem: false, warnBoss: false
   };
+  applyTalents();
   S.hp = S.maxHp;
   const got = [];
   for (let i = 0; i < save.up.tower; i++) {
@@ -2210,7 +2272,7 @@ frame();
 
 /* test hook: only exists when the page is opened with ?dbg (see CLAUDE.md) */
 if (/[?&]dbg\b/.test(location.search)) window.__dbg = {
-  startRun, useSkill, spawnBoss, addEnemy, hurt, nova, openChest, save, player, ui, camera, audio, dmgPool,
+  startRun, useSkill, spawnBoss, addEnemy, hurt, nova, openChest, openShop, save, player, ui, camera, audio, dmgPool,
   tick(n = 1) { for (let i = 0; i < n; i++) { if (mode === 'play') update(1 / 30); updateFx(1 / 30); } hud(); skillUi(); },
   setCls(c) { save.cls = c; setHero(c); },
   get S() { return S; }, get mode() { return mode; }, get nb() { return bullets.length; }, get neb() { return ebullets.length; }, get enemies() { return enemies; },
