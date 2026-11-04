@@ -857,6 +857,8 @@ const DEF = {
   slime: { hp: 4, speed: 1.9, r: .42, dmg: 1, xp: 1, kb: .35, color: 0x6fd36a },
   bat:   { hp: 2.5, speed: 3.5, r: .3, dmg: 1, xp: 1, kb: .5, color: 0xa368e0 },
   golem: { hp: 40, speed: 1.15, r: .8, dmg: 2, xp: 8, kb: .06, color: 0x8a8098 },
+  spitter: { hp: 6, speed: 1.7, r: .42, dmg: 1, xp: 2, kb: .3, color: 0x7fd0e0 }, // floor 2+: keeps its distance and shoots
+  imp: { hp: 5, speed: 2.2, r: .4, dmg: 1, xp: 2, kb: .4, color: 0xe0643a },       // floor 3+: telegraphs, then dashes
   boss:  { hp: 520, speed: 1.35, r: 1.25, dmg: 2, xp: 0, kb: .015, color: 0xd8ccb0 }
 };
 const UPG = [
@@ -910,9 +912,25 @@ function burst(x, y, z, color, n, power = 1) {
 }
 
 /* ================= enemies ================= */
-function makeEnemy(type) {
+const eliteMat = GLOW(0xf2b445, 2.4), ELITE_TOP = { slime: 1, bat: .6, spitter: 1.8, imp: 1.8, golem: 2.5 };
+function makeEnemy(type, elite) {
   const d = DEF[type], g = new THREE.Group(), mat = L(d.color), p = {};
-  if (type === 'slime') {
+  if (type === 'spitter') {
+    g.add(box(.6, .8, .5, mat, 0, .7, 0));
+    g.add(box(.46, .4, .46, mat, 0, 1.3, 0));
+    g.add(box(.3, .3, .3, mat, 0, .2, 0));
+    g.add(box(.1, .1, .04, M.gem, -.1, 1.32, .24, false));
+    g.add(box(.1, .1, .04, M.gem, .1, 1.32, .24, false));
+  } else if (type === 'imp') {
+    g.add(box(.7, .7, .5, mat, 0, .65, 0));
+    g.add(box(.5, .45, .45, mat, 0, 1.2, .05));
+    g.add(box(.1, .22, .1, M.bone, -.15, 1.55, .05, false));
+    g.add(box(.1, .22, .1, M.bone, .15, 1.55, .05, false));
+    g.add(box(.1, .08, .04, M.ember, -.1, 1.22, .29, false));
+    g.add(box(.1, .08, .04, M.ember, .1, 1.22, .29, false));
+    g.add(box(.2, .3, .2, mat, -.18, .15, 0));
+    g.add(box(.2, .3, .2, mat, .18, .15, 0));
+  } else if (type === 'slime') {
     g.add(box(.8, .6, .8, mat, 0, .3, 0));
     g.add(box(.5, .14, .5, mat, 0, .67, 0));
     g.add(box(.1, .14, .04, M.eye, -.18, .4, .41, false));
@@ -944,15 +962,18 @@ function makeEnemy(type) {
       g.add(box(.2, .2, .2, M.gem, 0, 2.3, .38, false));
     }
   }
+  if (elite) g.add(box(.28, .28, .28, eliteMat, 0, ELITE_TOP[type], 0, false)); // gold gem floating above an elite
   cur.add(g);
   return { g, mat, p };
 }
-function addEnemy(type, x, z) {
-  const d = DEF[type], hpMul = (type === 'boss' ? 1 : 1 + S.t / 70) * floorHp(S.floor), m = makeEnemy(type);
+// elite: 4x HP, bigger and heavier; kills drop 3 big gems + 1 HP and pay bonus gold (see hurt() / endRun())
+function addEnemy(type, x, z, elite = false) {
+  const d = DEF[type], hpMul = (type === 'boss' ? 1 : 1 + S.t / 70) * floorHp(S.floor) * (elite ? 4 : 1), m = makeEnemy(type, elite);
   const e = {
-    type, g: m.g, mat: m.mat, p: m.p, x, z, hp: d.hp * hpMul, maxHp: d.hp * hpMul, speed: d.speed * (type === 'boss' ? 1 : rand(.9, 1.1)),
-    r: d.r, dmg: d.dmg, xp: d.xp, kb: d.kb, color: d.color, seed: rand(0, 10),
-    flash: 0, oCd: 0, dmgAt: -1, spawnT: .45, baseY: type === 'bat' ? 1.1 : 0, scale: type === 'boss' ? 1.6 : 1, atk: 2.5, sum: 6, phase: 0
+    type, elite, g: m.g, mat: m.mat, p: m.p, x, z, hp: d.hp * hpMul, maxHp: d.hp * hpMul, speed: d.speed * (type === 'boss' ? 1 : rand(.9, 1.1)),
+    r: d.r * (elite ? 1.25 : 1), dmg: d.dmg, xp: d.xp, kb: d.kb * (elite ? .4 : 1), color: d.color, seed: rand(0, 10),
+    flash: 0, oCd: 0, dmgAt: -1, spawnT: .45, baseY: type === 'bat' ? 1.1 : 0, scale: (type === 'boss' ? 1.6 : 1) * (elite ? 1.35 : 1), atk: 2.5, sum: 6, phase: 0,
+    warnT: 0, dashT: 0, dx: 0, dz: 0
   };
   e.g.position.set(x, e.baseY, z);
   e.g.scale.setScalar(.01);
@@ -968,13 +989,31 @@ function spawnPos(minD) {
   }
   return [rand(-A + 1, A - 1), -A + 1];
 }
+const NEW_FOES = {
+  spitter: ['SPITTERS', 'วิญญาณพิษยิงกระสุนจากระยะไกล เข้าไปประชิดหรือหลบกระสุน'],
+  imp: ['IMPS', 'ปีศาจพุ่งชน ตัวแดงกะพริบ = กำลังจะพุ่ง ให้หลบข้าง'],
+  elite: ['ELITE', 'ตัวที่มีเพชรทองลอยเหนือหัวถึกกว่า ล้มได้ของดี']
+};
 function spawnOne() {
-  const r = Math.random();
+  const r = Math.random(), fl = S.floor;
   let type = 'slime';
   if (S.t > 40 && r < .35) type = 'bat';
+  if (fl >= 3 && S.t > 50 && r > .66 && r <= .8) type = 'imp';
+  if (fl >= 2 && S.t > 30 && r > .8 && r <= .94) type = 'spitter';
   if (S.t > 80 && r > .94) type = 'golem';
+  const alive = enemies.reduce((n, e) => n + (e.elite && !e.dead ? 1 : 0), 0);
+  const elite = S.t > 50 && alive < 3 && Math.random() < .04 + .015 * (fl - 1);
   const [x, z] = spawnPos(10);
-  addEnemy(type, x, z);
+  addEnemy(type, x, z, elite);
+  for (const k of [type, elite && 'elite']) {
+    if (k && NEW_FOES[k] && !S.seen[k]) { S.seen[k] = true; toast(NEW_FOES[k][0], NEW_FOES[k][1]); }
+  }
+}
+function enemyShot(x, z, a, sp) {
+  const m = new THREE.Mesh(ebGeo, ebMat);
+  m.position.set(x, .7, z);
+  cur.add(m);
+  ebullets.push({ m, x, z, vx: Math.sin(a) * sp, vz: Math.cos(a) * sp, life: 3.2 });
 }
 function spawnBoss() {
   S.boss = addEnemy('boss', 0, player.position.z > 0 ? -10 : 10);
@@ -1013,6 +1052,12 @@ function hurt(e, dmg, kx, kz) {
   burst(e.x, e.baseY + .4, e.z, e.color, e.type === 'boss' ? 40 : e.type === 'golem' ? 22 : 9, e.type === 'boss' ? 2 : 1);
   dropGem(e.x, e.z, e.xp);
   if (e.type === 'golem') { S.golems++; shake = Math.max(shake, .3); }
+  if (e.elite) {
+    S.elites++; shake = Math.max(shake, .2); hitStop = Math.max(hitStop, .06);
+    for (let k = 0; k < 3; k++) dropGem(e.x + rand(-.8, .8), e.z + rand(-.8, .8), 5);
+    if (S.hp < S.maxHp) { S.hp++; dmgNum(player.position.x, 1.9, player.position.z, '+1', 'heal'); }
+    burst(e.x, 1, e.z, 0xf2b445, 16, 1.4);
+  }
   if (S.relics.vampire && S.kills % 20 === 0 && S.hp < S.maxHp) {
     S.hp++;
     dmgNum(player.position.x, 1.9, player.position.z, '+1', 'heal');
@@ -1518,6 +1563,7 @@ function startRun() {
     multi: 1, pierce: c.weapon === 'arrow' ? 2 : 0, blast: 0, arc: 2.1, reach: 2.1, whirl: 0, swings: 0,
     orbit: 0, magnet: 2.2, regen: 0, atkCd: .3, spawnCd: .5, inv: 0, regAcc: 0, orbitAng: 0, picks: {}, pending: 0,
     relics: {}, chestCd: CHEST_FIRST, novaCd: 0, revived: false, chain: 0, skillMax: 0, warnChest: false,
+    elites: 0, seen: {},
     skillCd: 0, dash: null, wave: 0, boss: null, won: false, endT: 0, warnBat: false, warnGolem: false, warnBoss: false
   };
   S.hp = S.maxHp;
@@ -1550,14 +1596,15 @@ function endRun(won) {
   audio.music(null);
   resetJoy(); keys.clear();
   ui.level.hidden = true; ui.pause.hidden = true;
-  const killG = Math.floor(S.kills / 5), timeG = Math.floor(S.t / 12), golemG = S.golems * 5, bossG = won ? 100 : 0;
+  const killG = Math.floor(S.kills / 5), timeG = Math.floor(S.t / 12), golemG = S.golems * 5, eliteG = S.elites * 3, bossG = won ? 100 : 0;
   const fm = floorGold(S.floor);
-  const total = Math.round((killG + timeG + golemG + bossG) * fm * (won ? 2 : 1));
+  const total = Math.round((killG + timeG + golemG + eliteG + bossG) * fm * (won ? 2 : 1));
   const rows = [
     ['ศัตรูที่ล้ม', `${S.kills} ตัว · 1 ต่อ 5 ตัว`, killG],
     ['เวลารอด', `${fmt(S.t)} · 5 ต่อนาที`, timeG],
     ['โกเล็ม', `${S.golems} × 5`, golemG]
   ];
+  if (S.elites) rows.push(['อีลิท', `${S.elites} × 3`, eliteG]);
   if (won) rows.push(['ล้ม BONE KING', 'โบนัส', bossG]);
   const muls = [[`โบนัสชั้น ${S.floor}`, '', '×' + fm.toFixed(1)]];
   if (won) muls.push(['ชนะบอส', '', '×2']);
@@ -1779,9 +1826,22 @@ function update(dt) {
     if (e.dead) continue;
     if (e.spawnT > 0) { e.spawnT -= dt; continue; }
     const dx = px - e.x, dz = pz - e.z, d = Math.hypot(dx, dz) || 1;
-    let sx = dx / d, sz = dz / d;
+    let sx = dx / d, sz = dz / d, spd = e.speed;
     if (e.type === 'bat') { const w = Math.sin(S.t * 3 + e.seed) * .7; const tx = -sz, tz = sx; sx += tx * w; sz += tz * w; }
-    e.x += sx * e.speed * dt; e.z += sz * e.speed * dt;
+    else if (e.type === 'spitter') {
+      if (d < 5) { sx = -sx; sz = -sz; } // too close: back off
+      else if (d < 7.5) { const t = sx, side = e.seed > 5 ? 1 : -1; sx = -sz * side; sz = t * side; spd *= .6; } // in range: strafe
+      e.atk -= dt;
+      if (e.atk <= 0 && d < 11) { e.atk = 2.4; enemyShot(e.x, e.z, Math.atan2(dx, dz), 5.5); }
+    } else if (e.type === 'imp') {
+      e.atk -= dt;
+      if (e.dashT > 0) { e.dashT -= dt; sx = e.dx; sz = e.dz; spd = 8; }
+      else if (e.warnT > 0) {
+        e.warnT -= dt; spd = 0;
+        if (e.warnT <= 0) { e.dashT = .45; e.dx = sx; e.dz = sz; e.mat.emissive.setHex(0); }
+      } else if (e.atk <= 0 && d < 9) { e.warnT = .5; e.atk = rand(2.6, 3.6); }
+    }
+    e.x += sx * spd * dt; e.z += sz * spd * dt;
     e.face = Math.atan2(dx, dz);
     if (e.type === 'boss') bossAct(e, dt);
     if (d < e.r + .35 && S.inv <= 0) { damagePlayer(e.dmg); if (mode === 'summary') return; }
@@ -1895,7 +1955,11 @@ function animEnemy(e) {
   g.position.x = e.x; g.position.z = e.z;
   if (e.face !== undefined) g.rotation.y = e.face;
   const grow = (e.spawnT > 0 ? 1 - e.spawnT / (e.type === 'boss' ? 1.2 : .45) : 1) * e.scale;
-  if (e.type === 'slime') {
+  if (e.warnT > 0) e.mat.emissive.setHex(Math.floor(S.t * 24) % 2 ? 0xff3010 : 0x401008); // imp telegraph
+  if (e.type === 'spitter' || e.type === 'imp') {
+    g.scale.setScalar(Math.max(.01, grow));
+    g.position.y = e.type === 'spitter' ? .15 + Math.sin(t * 3 + e.seed) * .12 : Math.abs(Math.sin(t * 8 + e.seed)) * .12;
+  } else if (e.type === 'slime') {
     const s = Math.sin(t * 9 + e.seed);
     g.scale.set((1 - s * .08) * grow, (1 + s * .14) * grow, (1 - s * .08) * grow);
   } else if (e.type === 'bat') {
