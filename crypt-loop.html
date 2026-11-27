@@ -273,7 +273,7 @@ const BOSS_T = 240;
 
 /* ================= save ================= */
 const SAVE_KEY = 'crypt-loop-save-v1';
-const defSave = () => ({ gold: 0, up: { smith: 0, temple: 0, tower: 0 }, tal: { mage: {}, knight: {}, ranger: {} }, unlocked: { mage: true, knight: true, ranger: false }, cls: 'mage', depth: 1, floor: 1, runs: 0, best: null });
+const defSave = () => ({ gold: 0, up: { smith: 0, temple: 0, tower: 0 }, tal: { mage: {}, knight: {}, ranger: {}, dual: {} }, unlocked: { mage: true, knight: true, ranger: false, dual: true }, cls: 'mage', depth: 1, floor: 1, runs: 0, best: null });
 function loadSave() {
   const d = defSave();
   try {
@@ -443,7 +443,7 @@ const M = {
   blade: L(0xd8dde8, 0x30343c), wing: L(0x5c3a85), red: GLOW(0xff4d4d, 2.4), ember: GLOW(0xffa53d, 2.4), bone: L(0xcfc3aa),
   steel: L(0xa8b0c0), steel2: L(0x6f7788), plume: L(0xc8323c), shield: L(0x2f5fb0), goldm: L(0xf2b445, 0x3a2a00),
   tunic: L(0x3f7a3a), hood: L(0x2e5e2c), pants: L(0x5a4030), leaf: L(0x3f8a3a), leaf2: L(0x2f6e2e),
-  door: L(0x4a3020), win: GLOW(0xffd27a, 1.6), arrow: L(0xe8d8b0), cobble: L(0x6d6478)
+  door: L(0x4a3020), win: GLOW(0xffd27a, 1.6), arrow: L(0xe8d8b0), cobble: L(0x6d6478), coat: L(0x1f6f70)
 };
 function makeWorld(bg) {
   const sc = new THREE.Scene();
@@ -573,6 +573,7 @@ const audio = (() => {
     blink() { tone('sine', 300, 1500, .18, .1); tone('triangle', 1500, 300, .2, .06, .06); },
     charge() { noise(.3, .14, 400, 2200); tone('sawtooth', 110, 260, .3, .08); },
     leap() { tone('triangle', 220, 700, .16, .1); noise(.12, .07, 1200, 3000, 'highpass'); },
+    dance() { noise(.6, .1, 800, 2800); tone('sawtooth', 200, 520, .5, .06); },
     levelup() { [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, .18, .1, i * .08)); },
     wave() { tone('sawtooth', 110, 110, .5, .09); tone('sawtooth', 165, 165, .5, .06); },
     boss() { tone('sawtooth', 90, 38, 1.2, .2); noise(1, .14, 300, 60, 'lowpass'); },
@@ -876,7 +877,25 @@ function heroRanger() {
   g.add(box(.18, .5, .16, M.wood, .12, .8, -.26));
   return g;
 }
-const HERO = { mage: heroMage, knight: heroKnight, ranger: heroRanger };
+function heroDual() {
+  const g = new THREE.Group();
+  g.add(box(.2, .4, .24, M.pants, -.13, .2, 0));
+  g.add(box(.2, .4, .24, M.pants, .13, .2, 0));
+  g.add(box(.54, .5, .36, M.coat, 0, .65, 0));
+  g.add(box(.58, .1, .4, M.plume, 0, .45, 0));
+  g.add(box(.4, .36, .36, M.skin, 0, 1.08, 0));
+  g.add(box(.08, .08, .02, M.eye, -.09, 1.1, .19, false));
+  g.add(box(.08, .08, .02, M.eye, .09, 1.1, .19, false));
+  g.add(box(.46, .14, .42, M.coat, 0, 1.31, -.01));
+  g.add(box(.5, .09, .44, M.plume, 0, 1.22, -.01));
+  g.add(box(.08, .09, .4, M.plume, .1, 1.18, -.38)); // headband tail
+  for (const sx of [-1, 1]) { // one blade in each hand, pointing forward
+    g.add(box(.07, .07, .85, M.blade, sx * .42, .58, .5));
+    g.add(box(.18, .08, .07, M.goldm, sx * .42, .58, .08, false));
+  }
+  return g;
+}
+const HERO = { mage: heroMage, knight: heroKnight, ranger: heroRanger, dual: heroDual };
 const player = new THREE.Group();
 let heroModel = null;
 function setHero(cls) {
@@ -889,8 +908,11 @@ function setHero(cls) {
 const CLS = {
   mage:   { en: 'MAGE', th: 'จอมเวท', desc: 'ยิงเวทใส่ศัตรูใกล้สุด สมดุลทุกด้าน', hp: 10, speed: 5, dmg: 2, rate: 1.6, weapon: 'bolt', cost: 0, skill: { id: 'blink', en: 'BLINK', th: 'วาร์ปไปข้างหน้า + ระเบิดตอนถึง', cd: 6 } },
   knight: { en: 'KNIGHT', th: 'อัศวิน', desc: 'ฟันรอบตัวระยะใกล้ HP เยอะ ต้องเข้าไปประชิด', hp: 16, speed: 4.6, dmg: 3.2, rate: 1.15, weapon: 'slash', cost: 0, skill: { id: 'charge', en: 'CHARGE', th: 'พุ่งชาร์จทะลุศัตรู', cd: 4 } },
-  ranger: { en: 'RANGER', th: 'นักธนู', desc: 'ธนูทะลุ 2 ตัว ยิงไกล เดินเร็ว แต่ HP น้อย', hp: 7, speed: 5.8, dmg: 1.6, rate: 2, weapon: 'arrow', cost: 150, skill: { id: 'leap', en: 'LEAP', th: 'ถอยหลัง + ยิงธนู 5 ดอก', cd: 5 } }
+  ranger: { en: 'RANGER', th: 'นักธนู', desc: 'ธนูทะลุ 2 ตัว ยิงไกล เดินเร็ว แต่ HP น้อย', hp: 7, speed: 5.8, dmg: 1.6, rate: 2, weapon: 'arrow', cost: 0, skill: { id: 'leap', en: 'LEAP', th: 'ถอยหลัง + ยิงธนู 5 ดอก', cd: 5 } },
+  dual:   { en: 'DUELIST', th: 'นักดาบคู่', desc: 'ฟันสองดาบสลับกัน เร็วแต่ระยะสั้น', hp: 11, speed: 5.4, dmg: 1.5, rate: 2.4, weapon: 'dual', arc: 1.6, reach: 1.8, cost: 0, skill: { id: 'dance', en: 'BLADE DANCE', th: 'หมุนฟันรอบตัว 5 ครั้ง เดินได้ระหว่างหมุน', cd: 6 } }
 };
+// every class is free at the moment; give one a `cost` and the guild sells it again
+const isUnlocked = k => !CLS[k].cost || save.unlocked[k];
 const META = {
   smith:  { en: 'SMITH', th: 'ช่างตีเหล็ก', desc: 'ตีอาวุธให้คมขึ้น ดาเมจเริ่มต้น +10% ต่อเลเวล', max: 10, cost: l => Math.round(60 * Math.pow(1.45, l)), eff: l => `ดาเมจ +${l * 10}%` },
   temple: { en: 'TEMPLE', th: 'โบสถ์', desc: 'รับพร HP เริ่มต้น +2 ต่อเลเวล', max: 8, cost: l => Math.round(50 * Math.pow(1.5, l)), eff: l => `HP +${l * 2}` },
@@ -924,6 +946,14 @@ const TALENTS = {
     mkTalent('r_cd', 'LEAP MASTERY', 'คูลดาวน์ท่า Space ลด 12% ต่อเลเวล', 3, 2, 'r_spd', l => { S.cdMul *= 1 - .12 * l; }),
     mkTalent('r_multi', 'VOLLEY', 'เริ่มรอบยิงเพิ่ม +1 ดอก', 1, 3, 'r_pierce', l => { S.multi += l; }),
     mkTalent('r_rate', 'EAGLE EYE', 'ยิงเร็วขึ้น +10% ต่อเลเวล', 2, 3, 'r_cd', l => { S.rate *= 1 + .1 * l; })
+  ],
+  dual: [
+    mkTalent('d_dmg', 'KEEN EDGE', 'ดาเมจเริ่มต้น +8% ต่อเลเวล', 3, 1, null, l => { S.dmg *= 1 + .08 * l; }),
+    mkTalent('d_spd', 'LIGHT STEP', 'เดินเร็ว +6% ต่อเลเวล', 3, 1, null, l => { S.speed *= 1 + .06 * l; }),
+    mkTalent('d_reach', 'LONG BLADES', 'ฟันกว้างและไกลขึ้นตั้งแต่เริ่ม ต่อเลเวล', 2, 2, 'd_dmg', l => { S.arc += .3 * l; S.reach += .25 * l; }),
+    mkTalent('d_cd', 'DANCE MASTERY', 'คูลดาวน์ท่า Space ลด 12% ต่อเลเวล', 3, 2, 'd_spd', l => { S.cdMul *= 1 - .12 * l; }),
+    mkTalent('d_flurry', 'OPENING FLOURISH', 'เริ่มรอบพร้อมฟันกากบาท (FLURRY) +1', 1, 3, 'd_reach', l => { S.flurry += l; }),
+    mkTalent('d_hp', 'SECOND WIND', 'HP เริ่มต้น +2 ต่อเลเวล', 2, 3, 'd_cd', l => { S.maxHp += 2 * l; })
   ]
 };
 function applyTalents() {
@@ -952,8 +982,9 @@ const UPG = [
   { id: 'multi', name: 'SPLIT', desc: 'ยิงเพิ่มอีก 1 ลูกต่อครั้ง', max: 5, cls: ['mage', 'ranger'], apply() { S.multi++; } },
   { id: 'pierce', name: 'LANCE', desc: 'ทะลุศัตรูได้เพิ่ม 1 ตัว', max: 4, cls: ['mage', 'ranger'], apply() { S.pierce++; } },
   { id: 'blast', name: 'BLAST', desc: 'เวทระเบิดโดนศัตรูรอบจุดที่โดน', max: 3, cls: ['mage'], apply() { S.blast++; } },
-  { id: 'wide', name: 'WIDE', desc: 'ฟันกว้างขึ้นและไกลขึ้น', max: 4, cls: ['knight'], apply() { S.arc += .55; S.reach += .35; } },
+  { id: 'wide', name: 'WIDE', desc: 'ฟันกว้างขึ้นและไกลขึ้น', max: 4, cls: ['knight', 'dual'], apply() { S.arc += .55; S.reach += .35; } },
   { id: 'whirl', name: 'WHIRL', desc: 'ฟันหมุน 360° บ่อยขึ้น', max: 3, cls: ['knight'], apply() { S.whirl++; } },
+  { id: 'flurry', name: 'FLURRY', desc: 'ฟันกากบาทสองดาบพร้อมกัน (โดนสองต่อ) บ่อยขึ้น', max: 2, cls: ['dual'], apply() { S.flurry++; } },
   { id: 'orbit', name: 'BLADES', desc: 'ดาบหมุนรอบตัว +1 เล่ม', max: 5, apply() { S.orbit++; } },
   { id: 'speed', name: 'SWIFT', desc: 'เดินเร็วขึ้น +12%', max: 4, apply() { S.speed *= 1.12; } },
   { id: 'hp', name: 'HEART', desc: 'HP สูงสุด +3 และฟื้นเต็มหลอด', max: 8, apply() { S.maxHp += 3; S.hp = S.maxHp; } },
@@ -972,11 +1003,12 @@ const RELICS = [
 ];
 const relicPool = () => RELICS.filter(r => !S.relics[r.id]);
 // synergies: reaching the listed level of both cards switches a bonus on for the rest of the run. Only cards count
-// (S.picks), not talent levels. Effects are checked inline as S.syn[id]: update() (blast, blades) and shoot().
+// (S.picks), not talent levels. Effects are checked inline as S.syn[id]: update() (blast, blades), shoot() and twinSlash().
 const SYNERGIES = [
   { id: 'firestorm', cls: 'mage', name: 'FIRESTORM', need: { blast: 2, dmg: 2 }, desc: 'รัศมีระเบิดกว้างขึ้น 50%' },
   { id: 'bladestorm', cls: 'knight', name: 'BLADE STORM', need: { whirl: 2, orbit: 2 }, desc: 'ดาบหมุนรอบตัวเร็วขึ้น 80% และตีศัตรูตัวเดิมซ้ำได้ถี่ขึ้น' },
-  { id: 'arrowrain', cls: 'ranger', name: 'ARROW RAIN', need: { multi: 2, pierce: 2 }, desc: 'การยิงครั้งที่ 4 ทุกครั้ง แถมธนูรอบตัว 12 ดอก' }
+  { id: 'arrowrain', cls: 'ranger', name: 'ARROW RAIN', need: { multi: 2, pierce: 2 }, desc: 'การยิงครั้งที่ 4 ทุกครั้ง แถมธนูรอบตัว 12 ดอก' },
+  { id: 'tempest', cls: 'dual', name: 'TEMPEST', need: { flurry: 2, rate: 2 }, desc: 'การฟันกากบาทกลายเป็นฟันรอบตัวสองต่อ' }
 ];
 const synNeed = (s, text) => Object.entries(s.need).map(([id, n]) => text(UPG.find(u => u.id === id).name, id, n)).join(' · ');
 // shown on a level-up card whose next level still counts towards a pair
@@ -1324,28 +1356,57 @@ function fireAt(base, n, spread, arrow) {
     bullets.push({ m, tr, arrow, x: px, z: pz, vx: Math.sin(a) * sp, vz: Math.cos(a) * sp, sp, life: arrow ? .8 : 1.1, pierce: S.pierce, hit: new Set() });
   }
 }
-function swing() {
-  const tgt = nearest(S.reach + 1.4);
-  if (!tgt) return false;
+// the enemy a cut of this reach can actually touch (closest body edge first), or null
+function inReach(reach) {
   const px = player.position.x, pz = player.position.z;
-  const a = Math.atan2(tgt.x - px, tgt.z - pz);
+  let tgt = null, best = reach;
+  for (const e of enemies) {
+    if (e.dead || e.spawnT > 0) continue;
+    const gap = Math.hypot(e.x - px, e.z - pz) - e.r;
+    if (gap <= best) { best = gap; tgt = e; }
+  }
+  return tgt;
+}
+const aimAt = e => e && Math.atan2(e.x - player.position.x, e.z - player.position.z); // null without a target
+function swing() {
+  const a = aimAt(nearest(S.reach + 1.4));
+  if (a === null) return false;
   audio.play('slash');
   S.swings++;
   const full = S.whirl > 0 && S.swings % Math.max(2, 5 - S.whirl) === 0; // whirl from upgrades (3) + talent (1) must not reach every swing
-  const arc = full ? TAU : S.arc;
+  strike(a, full ? TAU : S.arc, S.reach, S.dmg, 2.2, full ? 0xffe08a : 0xfff2d0);
+  faceAngle = a;
+  return true;
+}
+// two blades: right and left cuts take turns; FLURRY makes every few attacks a crossed pair that can hit twice
+function twinSlash() {
+  const a = aimAt(inReach(S.reach)); // quick short blades: starting early would just cut air
+  if (a === null) return false;
+  audio.play('slash');
+  S.swings++;
+  const cross = S.flurry > 0 && S.swings % Math.max(2, 5 - S.flurry) === 0;
+  if (cross) {
+    for (const side of [1, -1]) strike(a + side * TWIN_CROSS, S.syn.tempest ? TAU : S.arc, S.reach, S.dmg, TWIN_KNOCK, 0xffe08a);
+  } else strike(a + (S.swings % 2 ? TWIN_SIDE : -TWIN_SIDE), S.arc, S.reach, S.dmg, TWIN_KNOCK, 0xc8fff0);
+  faceAngle = a;
+  return true;
+}
+// one melee cut: damages everything in a wedge around angle `a` (arc = TAU hits all around) and shows its fading ring
+function strike(a, arc, reach, dmg, knock, color) {
+  const px = player.position.x, pz = player.position.z, full = arc >= TAU;
   for (const e of enemies) {
     if (e.dead || e.spawnT > 0) continue;
     const dx = e.x - px, dz = e.z - pz, d = Math.hypot(dx, dz) || .01;
-    if (d > S.reach + e.r) continue;
+    if (d > reach + e.r) continue;
     if (!full) {
       let da = Math.atan2(dx, dz) - a;
       da = Math.atan2(Math.sin(da), Math.cos(da));
       if (Math.abs(da) > arc / 2 + Math.atan2(e.r, d)) continue;
     }
-    hurt(e, S.dmg, dx / d * e.kb * 2.2, dz / d * e.kb * 2.2);
+    hurt(e, dmg, dx / d * e.kb * knock, dz / d * e.kb * knock);
   }
-  const geo = new THREE.RingGeometry(.45, S.reach, full ? 32 : 14, 1, -arc / 2, arc);
-  const mat = new THREE.MeshBasicMaterial({ color: full ? 0xffe08a : 0xfff2d0, transparent: true, opacity: .75, side: THREE.DoubleSide });
+  const geo = new THREE.RingGeometry(.45, reach, full ? 32 : 14, 1, -arc / 2, arc);
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .75, side: THREE.DoubleSide });
   if (fxOn) mat.color.multiplyScalar(1.5);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.x = -Math.PI / 2;
@@ -1355,8 +1416,22 @@ function swing() {
   g.position.set(px, .5, pz);
   cur.add(g);
   slashes.push({ g, geo, mat, life: .16 });
-  faceAngle = a;
-  return true;
+}
+// the normal attack for each weapon; returns false when there is nothing to attack
+const ATTACK = { bolt: shoot, arrow: shoot, slash: swing, dual: twinSlash };
+const TWIN_SIDE = .35, TWIN_CROSS = .45, TWIN_KNOCK = 1.2; // radians off the target / knockback factor
+// BLADE DANCE: `hits` all-around cuts, one every `every` seconds, each `dmg` x S.dmg and `reach` wider than a normal cut
+const DANCE = { hits: 5, every: .2, dmg: .6, reach: .5, inv: .5, spin: 22 };
+function danceStep(dt) {
+  const s = S.spin;
+  s.t += dt; s.next -= dt;
+  if (s.next <= 1e-6 && s.left > 0) {
+    s.next += DANCE.every; s.left--;
+    audio.play('slash');
+    strike(faceAngle, TAU, S.reach + DANCE.reach, S.dmg * DANCE.dmg, TWIN_KNOCK, 0xc8fff0);
+  }
+  player.rotation.y = faceAngle + s.t * DANCE.spin;
+  if (s.t >= DANCE.hits * DANCE.every - 1e-6) S.spin = null;
 }
 /* class skill (Space / touch button). Direction comes from the last movement input, not faceAngle,
    because shoot()/swing() overwrite faceAngle with the auto-aim target. */
@@ -1383,6 +1458,9 @@ function useSkill() {
     }
     S.inv = Math.max(S.inv, .4);
     shake = Math.max(shake, .12);
+  } else if (sk.id === 'dance') {
+    S.spin = { t: 0, next: 0, left: DANCE.hits };
+    S.inv = Math.max(S.inv, DANCE.inv);
   } else {
     if (sk.id === 'leap') {
       const tgt = nearest(9);
@@ -1594,9 +1672,9 @@ function renderShop() {
     }
     h += `</div><button class="btn ghost" data-act="tback"><span>กลับไปกิลด์</span></button>`;
   } else if (id === 'guild') {
-    h = `<h2>GUILD</h2><p class="sub">เลือกอาชีพก่อนลงสุสาน · ทองที่มี <span class="gold">${save.gold}</span></p><div class="cards">`;
+    h = `<h2>GUILD</h2><p class="sub">เลือกอาชีพก่อนลงสุสาน · ทองที่มี <span class="gold">${save.gold}</span></p><div class="cards two">`;
     for (const k of Object.keys(CLS)) {
-      const c = CLS[k], un = save.unlocked[k], sel = save.cls === k;
+      const c = CLS[k], un = isUnlocked(k), sel = save.cls === k;
       const act = sel ? 'ใช้อยู่' : un ? 'เลือก' : `ปลดล็อก ${c.cost} ทอง`;
       const dis = sel || (!un && save.gold < c.cost);
       h += `<button class="card ${sel ? 'sel' : ''}" data-act="${un ? 'cls' : 'unlock'}" data-v="${k}" ${dis ? 'disabled' : ''}>
@@ -1740,7 +1818,8 @@ function startRun() {
   S = {
     cls: save.cls, weapon: c.weapon, floor: fl, t: 0, kills: 0, golems: 0, level: 1, xp: 0, xpNeed: 5,
     maxHp: c.hp + 2 * save.up.temple, speed: c.speed, dmg: c.dmg * (1 + .1 * save.up.smith), rate: c.rate,
-    multi: 1, pierce: c.weapon === 'arrow' ? 2 : 0, blast: 0, arc: 2.1, reach: 2.1, whirl: 0, swings: 0,
+    multi: 1, pierce: c.weapon === 'arrow' ? 2 : 0, blast: 0, arc: c.arc || 2.1, reach: c.reach || 2.1, whirl: 0, swings: 0,
+    flurry: 0, spin: null, // dual blades: FLURRY level / running BLADE DANCE
     orbit: 0, magnet: 2.2, regen: 0, atkCd: .3, spawnCd: .5, inv: 0, regAcc: 0, orbitAng: 0, picks: {}, pending: 0,
     relics: {}, chestCd: CHEST_FIRST, novaCd: 0, revived: false, chain: 0, skillMax: 0, warnChest: false,
     elites: 0, seen: {}, cdMul: 1,
@@ -1917,7 +1996,7 @@ applySettings();
 /* ----- guide book ----- */
 // Names, costs and stats come from the data tables, so the book follows balance changes.
 // WEAPON_TH and FOE_TH exist only for the guide: add a line there for a new weapon or enemy.
-const WEAPON_TH = { bolt: 'ยิงลูกเวทใส่ศัตรูใกล้สุด', slash: 'ฟันเป็นแนวโค้งใส่ศัตรูใกล้ตัว', arrow: 'ยิงธนูระยะไกล ทะลุศัตรูได้' };
+const WEAPON_TH = { bolt: 'ยิงลูกเวทใส่ศัตรูใกล้สุด', slash: 'ฟันเป็นแนวโค้งใส่ศัตรูใกล้ตัว', arrow: 'ยิงธนูระยะไกล ทะลุศัตรูได้', dual: 'ฟันสองดาบสลับขวาซ้ายใส่ศัตรูใกล้ตัว' };
 const FOE_TH = {
   slime: 'ศัตรูพื้นฐาน เดินเข้าหาตรงๆ',
   bat: 'บินส่ายและข้ามเสาได้',
@@ -1943,7 +2022,7 @@ const GUIDE_TABS = {
   cls: { th: 'อาชีพ', page: () => {
     const k = guideCls, c = CLS[k], list = TALENTS[k], tl = save.tal[k];
     return '<div class="chips">' + Object.keys(CLS).map(id => `<button class="chip ${id === k ? 'sel' : ''}" type="button" data-cls="${id}" aria-pressed="${id === k}">${CLS[id].en}</button>`).join('') + '</div>' +
-      gItem(c.en, `${c.th} · ${c.desc}`, `HP ${c.hp} · SPD ${c.speed} · DMG ${c.dmg} · RATE ${c.rate} · ${save.unlocked[k] ? 'ปลดล็อกแล้ว' : `ปลดล็อกที่กิลด์ ${c.cost} ทอง`}`) +
+      gItem(c.en, `${c.th} · ${c.desc}`, `HP ${c.hp} · SPD ${c.speed} · DMG ${c.dmg} · RATE ${c.rate} · ${isUnlocked(k) ? 'ปลดล็อกแล้ว' : `ปลดล็อกที่กิลด์ ${c.cost} ทอง`}`) +
       gItem('ATTACK', WEAPON_TH[c.weapon] || c.weapon) +
       gItem(c.skill.en, c.skill.th, `ปุ่ม Space · คูลดาวน์ ${c.skill.cd} วินาที`) +
       '<h3>พลังเฉพาะอาชีพ (สุ่มได้ตอนเลเวลอัพ)</h3>' +
@@ -2071,7 +2150,8 @@ function update(dt) {
 
   // attack
   S.atkCd -= dt;
-  if (S.atkCd <= 0 && (S.weapon === 'slash' ? swing() : shoot())) S.atkCd = 1 / S.rate;
+  if (S.spin) danceStep(dt); // the dance replaces normal attacks while it lasts
+  else if (S.atkCd <= 0 && ATTACK[S.weapon]()) S.atkCd = 1 / S.rate;
 
   // player projectiles
   for (const b of bullets) {
