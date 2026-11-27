@@ -460,6 +460,12 @@ function pixelTex(n, paint) {
   return tex;
 }
 const pick1 = a => a[(Math.random() * a.length) | 0];
+// n distinct items, all equally likely (partial Fisher-Yates); reorders `a`. Sorting by a random comparator is not uniform.
+const sample = (a, n) => {
+  const k = Math.min(n, a.length);
+  for (let i = 0; i < k; i++) { const j = i + ((Math.random() * (a.length - i)) | 0); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, k);
+};
 const flickers = [];
 function torch(sc, x, y, z, color, power, dist) {
   const flame = box(.4, .5, .4, GLOW(color, 2.4), x, y, z, false);
@@ -1627,7 +1633,7 @@ function openLevel(relic = false) {
   S.skillBuffer = 0;
   mode = 'level';
   audio.play('levelup');
-  opts = (relic ? relicPool() : eligible()).sort(() => Math.random() - .5).slice(0, 3);
+  opts = sample(relic ? relicPool() : eligible(), 3);
   if (!opts.length) opts = [UPG.find(u => u.id === 'hp')];
   $('levelh').textContent = relic ? 'RELIC' : 'LEVEL UP';
   $('levelsub').textContent = relic ? 'เปิดหีบได้ของวิเศษ เลือก 1 อย่าง (กด 1 / 2 / 3 ได้)' : 'เลือกพลัง 1 อย่าง (กด 1 / 2 / 3 ได้)';

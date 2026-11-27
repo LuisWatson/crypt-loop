@@ -2,6 +2,14 @@
 
 บันทึกงานที่ทำในแต่ละ session เรียงใหม่สุดไว้บน
 
+## 2026-11-27 — แก้การสุ่มการ์ดและ relic ไม่เท่ากัน
+
+- บั๊ก: `openLevel()` ใช้ `sort(() => Math.random() - .5)` การ์ดต้นตารางโผล่บ่อยกว่ามาก (Mage บน V8: POWER/HASTE ≈77%, MEND ≈1%, ที่ถูกคือ 30%. Relic: PHOENIX ≈23%, RUSH ≈13%, ที่ถูกคือ 50%)
+- แก้: เพิ่ม `sample(a, n)` (partial Fisher-Yates) ข้าง `pick1`, test อยู่ที่ `test/card-offer_test.ts` (fail ก่อนแก้, ผ่านหลังแก้ ทั้ง 3 อาชีพ), test เดิม 3 ไฟล์ยังผ่าน
+- เลื่อนเลขบรรทัดใน `GUIDE.md` ตามโค้ดใหม่
+- ผลต่อ balance ยังไม่ได้เล่นจริง: HEART, MEND, SWIFT, MAGNET, PHOENIX, RUSH โผล่บ่อยขึ้นมาก ส่วน POWER, HASTE, VOLATILE, BERSERK น้อยลง
+- republish artifact แล้ว (Version 13)
+
 ## 2026-11-27 — Guide Book
 
 - republish artifact แล้ว (Version 12)
