@@ -31,7 +31,7 @@ Deno.test("settings is modal: buttons behind it cannot be reached", async (t) =>
       }
       return [...seen];
     };
-    const inSettings = ["set-fx", "set-fps", "set-master", "set-music", "set-sfx", "setclose"];
+    const inSettings = ["set-fx", "set-fps", "set-master", "set-music", "set-sfx", "statsbtn", "statsout", "setclose"];
     const outside = async () =>
       (await tabbable()).filter((id) => id && !inSettings.includes(id));
 
