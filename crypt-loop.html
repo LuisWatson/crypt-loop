@@ -102,6 +102,7 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
 .card.locked{opacity:.45}
 .cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .card .ds{font-size:13px;line-height:1.4}
+.card .syn{font-family:var(--f-pixel);font-size:10px;color:var(--boss);line-height:1.5}
 .card .st{font-family:var(--f-pixel);font-size:10px;color:var(--dim);line-height:1.6}
 .card .act{font-family:var(--f-pixel);font-size:11px;padding:4px 8px;background:var(--line)}
 .card.sel .act{background:var(--xp);color:#1a1020}
@@ -970,6 +971,24 @@ const RELICS = [
   { id: 'rush', relic: true, name: 'RUSH', desc: 'ท่าพิเศษ (Space) คูลดาวน์ลด 40%' }
 ];
 const relicPool = () => RELICS.filter(r => !S.relics[r.id]);
+// synergies: reaching the listed level of both cards switches a bonus on for the rest of the run. Only cards count
+// (S.picks), not talent levels. Effects are checked inline as S.syn[id]: update() (blast, blades) and shoot().
+const SYNERGIES = [
+  { id: 'firestorm', cls: 'mage', name: 'FIRESTORM', need: { blast: 2, dmg: 2 }, desc: 'รัศมีระเบิดกว้างขึ้น 50%' },
+  { id: 'bladestorm', cls: 'knight', name: 'BLADE STORM', need: { whirl: 2, orbit: 2 }, desc: 'ดาบหมุนรอบตัวเร็วขึ้น 80% และตีศัตรูตัวเดิมซ้ำได้ถี่ขึ้น' },
+  { id: 'arrowrain', cls: 'ranger', name: 'ARROW RAIN', need: { multi: 2, pierce: 2 }, desc: 'การยิงครั้งที่ 4 ทุกครั้ง แถมธนูรอบตัว 12 ดอก' }
+];
+const synNeed = (s, text) => Object.entries(s.need).map(([id, n]) => text(UPG.find(u => u.id === id).name, id, n)).join(' · ');
+// shown on a level-up card whose next level still counts towards a pair
+const synHint = id => SYNERGIES.filter(s => s.cls === S.cls && (S.picks[id] || 0) < s.need[id])
+  .map(s => `<span class="syn">${s.name}: ${synNeed(s, (name, k, n) => `${name} ${Math.min(S.picks[k] || 0, n)}/${n}`)}</span>`).join('');
+function checkSynergies() {
+  for (const s of SYNERGIES) {
+    if (s.cls !== S.cls || S.syn[s.id] || !Object.entries(s.need).every(([id, n]) => (S.picks[id] || 0) >= n)) continue;
+    S.syn[s.id] = true;
+    renderRelics(); audio.play('buy'); toast(s.name, s.desc);
+  }
+}
 const CHEST_FIRST = 40, CHEST_EVERY = 55; // seconds until the first chest / after one is opened
 
 /* ================= state ================= */
@@ -1232,7 +1251,8 @@ function openChest() {
   audio.play('buy');
   openLevel(true);
 }
-function renderRelics() { ui.relics.textContent = RELICS.filter(r => S.relics[r.id]).map(r => r.name).join(' · '); }
+// HUD line under the HP bar: relics, then active synergies
+function renderRelics() { ui.relics.textContent = [...RELICS.filter(r => S.relics[r.id]), ...SYNERGIES.filter(s => S.syn[s.id])].map(r => r.name).join(' · '); }
 function victory() {
   S.won = true; S.endT = 2.4; S.inv = 99; shake = .8;
   audio.play('victory'); audio.music(null);
@@ -1285,6 +1305,7 @@ function shoot() {
   if (!tgt) return false;
   const base = Math.atan2(tgt.x - player.position.x, tgt.z - player.position.z);
   fireAt(base, S.multi, arrow ? .12 : .2, arrow);
+  if (S.syn.arrowrain && ++S.volleys % 4 === 0) fireAt(base, 12, TAU / 12, true);
   faceAngle = base;
   return true;
 }
@@ -1652,7 +1673,7 @@ function openLevel(relic = false) {
   opts.forEach((u, i) => {
     const lv = S.picks[u.id] || 0, b = document.createElement('button');
     b.className = 'card' + (u.relic ? ' relic' : ''); b.type = 'button';
-    b.innerHTML = `<span class="k">[${i + 1}]</span><span class="nm">${u.name}</span><span class="ds">${u.desc}</span>` + (u.relic ? '' : `<span class="pips">${pips(lv + 1, u.max)}</span>`);
+    b.innerHTML = `<span class="k">[${i + 1}]</span><span class="nm">${u.name}</span><span class="ds">${u.desc}</span>` + (u.relic ? '' : `<span class="pips">${pips(lv + 1, u.max)}</span>` + synHint(u.id));
     b.addEventListener('click', () => pick(u));
     ui.cards.appendChild(b);
   });
@@ -1665,7 +1686,7 @@ function pick(u) {
   if (u.relic) { S.relics[u.id] = true; renderRelics(); toast(u.name, u.desc); }
   else {
     S.picks[u.id] = (S.picks[u.id] || 0) + 1;
-    u.apply(); syncBlades();
+    u.apply(); syncBlades(); checkSynergies();
     S.pending--;
   }
   if (S.pending > 0) openLevel();
@@ -1724,6 +1745,7 @@ function startRun() {
     relics: {}, chestCd: CHEST_FIRST, novaCd: 0, revived: false, chain: 0, skillMax: 0, warnChest: false,
     elites: 0, seen: {}, cdMul: 1,
     dmgDealt: 0, dmgTaken: 0, lv240: null, offered: {}, chosen: {}, // run statistics, see recordRun()
+    syn: {}, volleys: 0, // active synergies; volleys counts ARROW RAIN attacks
     skillCd: 0, skillBuffer: 0, dash: null, wave: 0, boss: null, won: false, endT: 0, warnBat: false, warnGolem: false, warnBoss: false
   };
   applyTalents();
@@ -1758,7 +1780,7 @@ function recordRun(won, gold) {
     result: won ? 'win' : S.hp > 0 ? 'quit' : 'dead', t: Math.round(S.t * 10) / 10, level: S.level, lv240: S.lv240,
     kills: S.kills, elites: S.elites, golems: S.golems, gold, dmgDealt: Math.round(S.dmgDealt), dmgTaken: S.dmgTaken,
     bossHp: S.boss ? Math.ceil(Math.max(0, S.boss.hp) / S.boss.maxHp * 100) : null,
-    up: { ...save.up }, tal: { ...save.tal[S.cls] }, picks: S.picks, relics: Object.keys(S.relics), offered: S.offered, chosen: S.chosen
+    up: { ...save.up }, tal: { ...save.tal[S.cls] }, picks: S.picks, relics: Object.keys(S.relics), syn: Object.keys(S.syn), offered: S.offered, chosen: S.chosen
   });
 }
 function endRun(won) {
@@ -1934,7 +1956,9 @@ const GUIDE_TABS = {
     gItem('GUILD', 'กิลด์ · เลือกอาชีพ ปลดล็อกอาชีพ ซื้อทาเลนต์ และลบเซฟ') +
     gItem('PORTAL', 'ประตูมิติ · เลือกชั้นแล้วลงสุสาน') },
   power: { th: 'พลัง', page: () =>
-    '<h3>เก็บคริสตัลให้เลเวลอัพ แล้วเลือกพลัง 1 จาก 3</h3>' + UPG.map(gPower).join('') },
+    '<h3>เก็บคริสตัลให้เลเวลอัพ แล้วเลือกพลัง 1 จาก 3</h3>' + UPG.map(gPower).join('') +
+    '<h3>Synergy: เก็บการ์ดครบคู่ในรอบเดียว ได้โบนัสจนจบรอบ (ทาเลนต์ไม่นับ)</h3>' +
+    SYNERGIES.map(s => gItem(s.name, s.desc, `${CLS[s.cls].th} · ต้องมี ${synNeed(s, (name, k, n) => `${name} ${n} ใบ`)}`)).join('') },
   relic: { th: 'ของวิเศษ', page: () =>
     `<h3>หีบแรกโผล่ที่ ${fmt(CHEST_FIRST)} ใบถัดไปโผล่ ${CHEST_EVERY} วินาทีหลังเปิดใบก่อน (หยุดนับเมื่อบอสมา) เลือก 1 จาก 3 และไม่ได้ชิ้นซ้ำในรอบเดียว</h3>` +
     RELICS.map(r => gItem(r.name, r.desc)).join('') },
@@ -2063,9 +2087,9 @@ function update(dt) {
         b.hit.add(e);
         hurt(e, S.dmg, b.vx / b.sp * e.kb, b.vz / b.sp * e.kb);
         if (S.blast && !b.arrow) {
-          const br = .9 + .35 * S.blast;
+          const br = (.9 + .35 * S.blast) * (S.syn.firestorm ? 1.5 : 1);
           for (const o of enemies) if (o !== e && !o.dead && Math.hypot(o.x - b.x, o.z - b.z) < br + o.r) hurt(o, S.dmg * .6, 0, 0);
-          burst(b.x, .9, b.z, 0x9ff7ff, 5);
+          burst(b.x, .9, b.z, S.syn.firestorm ? 0xffa53d : 0x9ff7ff, S.syn.firestorm ? 10 : 5);
         }
         if (b.pierce-- <= 0) { b.dead = true; burst(b.x, .9, b.z, b.arrow ? 0xe8d8b0 : 0x9ff7ff, 3); break; }
       }
@@ -2085,7 +2109,7 @@ function update(dt) {
 
   // orbit blades
   if (blades.length) {
-    S.orbitAng += dt * 3.4;
+    S.orbitAng += dt * 3.4 * (S.syn.bladestorm ? 1.8 : 1);
     blades.forEach((m, i) => {
       const a = S.orbitAng + i * TAU / blades.length;
       const bx = px + Math.sin(a) * 1.7, bz = pz + Math.cos(a) * 1.7;
@@ -2096,7 +2120,7 @@ function update(dt) {
         if (dx * dx + dz * dz < rr * rr) {
           const d = Math.hypot(e.x - px, e.z - pz) || 1;
           hurt(e, S.dmg * .8, (e.x - px) / d * e.kb * 1.5, (e.z - pz) / d * e.kb * 1.5);
-          e.oCd = .35;
+          e.oCd = S.syn.bladestorm ? .2 : .35;
         }
       }
     });
