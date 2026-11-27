@@ -2,6 +2,14 @@
 
 บันทึกงานที่ทำในแต่ละ session เรียงใหม่สุดไว้บน
 
+## 2026-11-27 — แก้บั๊ก SETTINGS ไม่เป็น modal
+
+- บั๊ก: เปิด SETTINGS แล้วใช้ Shift+Tab + Enter กดปุ่มข้างหลังได้ (เช่น ยอมแพ้) เกมค้างอยู่ใน mode ผิด
+- แก้: `setBehindSettings()` ทำให้ส่วนอื่นใน `#game` เป็น `inert` ระหว่างเปิด SETTINGS, test อยู่ที่ `test/settings-modal_test.ts`
+- ติดตั้ง skill `game-ui-ux` และ `roguelike` ใน `.claude/skills/`
+- ยังไม่ได้แก้: สุ่มการ์ด/relic ไม่เท่ากัน (`sort(() => Math.random() - .5)` ใน `openLevel()`), ปุ่มพักบนมือถือ 27×27 px, ปิด SETTINGS แล้ว focus ไม่กลับปุ่มเดิม, ไฟล์ไม่มี `<meta name="viewport">` (หน้า artifact ใส่ให้อยู่แล้ว)
+- republish artifact แล้ว (Version 11) รวมงานค้างในไฟล์ด้วย: skill buffer และคูลดาวน์ CHARGE 5→4 ตามที่เจ้าของเกมสั่ง
+
 ## 2026-11-04 (ช่วงหลัง) — Relic + ศัตรูใหม่/elite
 
 **ผลสรุป:** ช่วง 2 ของ roadmap เสร็จครบ 4 ข้อ (Relic, ศัตรูใหม่ต่อชั้น + elite, บอสเฉพาะชั้น, Talent tree). ถัดไปคือเล่นจริงจับ balance แล้วค่อยดูช่วง 3.

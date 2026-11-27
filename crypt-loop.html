@@ -848,7 +848,7 @@ function setHero(cls) {
 /* ================= content ================= */
 const CLS = {
   mage:   { en: 'MAGE', th: 'จอมเวท', desc: 'ยิงเวทใส่ศัตรูใกล้สุด สมดุลทุกด้าน', hp: 10, speed: 5, dmg: 2, rate: 1.6, weapon: 'bolt', cost: 0, skill: { id: 'blink', en: 'BLINK', th: 'วาร์ปไปข้างหน้า + ระเบิดตอนถึง', cd: 6 } },
-  knight: { en: 'KNIGHT', th: 'อัศวิน', desc: 'ฟันรอบตัวระยะใกล้ HP เยอะ ต้องเข้าไปประชิด', hp: 16, speed: 4.6, dmg: 3.2, rate: 1.15, weapon: 'slash', cost: 0, skill: { id: 'charge', en: 'CHARGE', th: 'พุ่งชาร์จทะลุศัตรู', cd: 5 } },
+  knight: { en: 'KNIGHT', th: 'อัศวิน', desc: 'ฟันรอบตัวระยะใกล้ HP เยอะ ต้องเข้าไปประชิด', hp: 16, speed: 4.6, dmg: 3.2, rate: 1.15, weapon: 'slash', cost: 0, skill: { id: 'charge', en: 'CHARGE', th: 'พุ่งชาร์จทะลุศัตรู', cd: 4 } },
   ranger: { en: 'RANGER', th: 'นักธนู', desc: 'ธนูทะลุ 2 ตัว ยิงไกล เดินเร็ว แต่ HP น้อย', hp: 7, speed: 5.8, dmg: 1.6, rate: 2, weapon: 'arrow', cost: 150, skill: { id: 'leap', en: 'LEAP', th: 'ถอยหลัง + ยิงธนู 5 ดอก', cd: 5 } }
 };
 const META = {
@@ -1298,8 +1298,14 @@ function swing() {
 }
 /* class skill (Space / touch button). Direction comes from the last movement input, not faceAngle,
    because shoot()/swing() overwrite faceAngle with the auto-aim target. */
+const SKILL_BUFFER = .15;
 function useSkill() {
-  if (mode !== 'play' || !S || S.won || S.dash || S.skillCd > 0) return;
+  if (mode !== 'play' || !S || S.won || S.dash) return;
+  if (S.skillCd > 0) {
+    if (S.skillCd <= SKILL_BUFFER) S.skillBuffer = SKILL_BUFFER;
+    return;
+  }
+  S.skillBuffer = 0;
   const sk = CLS[S.cls].skill, px = player.position.x, pz = player.position.z;
   let dx = lastMove.x, dz = lastMove.z;
   if (sk.id === 'blink') {
@@ -1591,6 +1597,7 @@ ui.shopbody.addEventListener('click', e => {
 
 /* ----- level up ----- */
 function openLevel(relic = false) {
+  S.skillBuffer = 0;
   mode = 'level';
   audio.play('levelup');
   opts = (relic ? relicPool() : eligible()).sort(() => Math.random() - .5).slice(0, 3);
@@ -1621,7 +1628,7 @@ function pick(u) {
 }
 function blurFocus() { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }
 function togglePause() {
-  if (mode === 'play') { mode = 'pause'; ui.pause.hidden = false; $('resumebtn').focus(); }
+  if (mode === 'play') { S.skillBuffer = 0; mode = 'pause'; ui.pause.hidden = false; $('resumebtn').focus(); }
   else if (mode === 'pause') { mode = 'play'; ui.pause.hidden = true; blurFocus(); }
 }
 
@@ -1671,7 +1678,7 @@ function startRun() {
     orbit: 0, magnet: 2.2, regen: 0, atkCd: .3, spawnCd: .5, inv: 0, regAcc: 0, orbitAng: 0, picks: {}, pending: 0,
     relics: {}, chestCd: CHEST_FIRST, novaCd: 0, revived: false, chain: 0, skillMax: 0, warnChest: false,
     elites: 0, seen: {}, cdMul: 1,
-    skillCd: 0, dash: null, wave: 0, boss: null, won: false, endT: 0, warnBat: false, warnGolem: false, warnBoss: false
+    skillCd: 0, skillBuffer: 0, dash: null, wave: 0, boss: null, won: false, endT: 0, warnBat: false, warnGolem: false, warnBoss: false
   };
   applyTalents();
   S.hp = S.maxHp;
@@ -1781,15 +1788,18 @@ function syncSettingsUi() {
   $('set-music').value = Math.round(settings.music * 100);
   $('set-sfx').value = Math.round(settings.sfx * 100);
 }
+// Settings is modal: the rest of #game goes inert so Tab + Enter cannot press a button behind it
+function setBehindSettings(inert) { for (const el of host.children) if (el !== ui.settings) el.inert = inert; }
 function openSettings() {
   if (mode === 'settings') return;
   settingsBack = mode; mode = 'settings';
   keys.clear(); resetJoy(); ui.prompt.hidden = true;
   syncSettingsUi();
   ui.settings.hidden = false;
+  setBehindSettings(true);
   $('setclose').focus();
 }
-function closeSettings() { ui.settings.hidden = true; mode = settingsBack; blurFocus(); }
+function closeSettings() { ui.settings.hidden = true; setBehindSettings(false); mode = settingsBack; blurFocus(); }
 ui.settings.addEventListener('input', e => {
   const id = e.target.id;
   if (id === 'set-fx') settings.fx = e.target.checked;
@@ -1861,7 +1871,13 @@ function update(dt) {
     return;
   }
   S.t += dt;
+  const skillCd = S.skillCd;
   if (S.skillCd > 0) S.skillCd = Math.max(0, S.skillCd - dt);
+  if (S.skillBuffer > 0) {
+    const buffered = S.skillBuffer;
+    S.skillBuffer = Math.max(0, buffered - dt);
+    if (S.skillCd <= 0 && skillCd <= buffered && !S.dash) useSkill();
+  }
   if (S.dash) dashStep(dt); else movePlayer(dt, S.speed, DB);
   const px = player.position.x, pz = player.position.z;
 
@@ -2275,7 +2291,7 @@ if (/[?&]dbg\b/.test(location.search)) window.__dbg = {
   startRun, useSkill, spawnBoss, addEnemy, hurt, nova, openChest, openShop, save, player, ui, camera, audio, dmgPool,
   tick(n = 1) { for (let i = 0; i < n; i++) { if (mode === 'play') update(1 / 30); updateFx(1 / 30); } hud(); skillUi(); },
   setCls(c) { save.cls = c; setHero(c); },
-  get S() { return S; }, get mode() { return mode; }, get nb() { return bullets.length; }, get neb() { return ebullets.length; }, get enemies() { return enemies; },
+  get S() { return S; }, get mode() { return mode; }, get nb() { return bullets.length; }, get neb() { return ebullets.length; }, get ebs() { return ebullets; }, get gems() { return gems; }, get enemies() { return enemies; },
   get chest() { return chest; }, get chestAt() { return chest && [chest.x, chest.z]; },
   get dying() { return dying.length; }, get hitStop() { return hitStop; }, get sceneKids() { return cur.children.length; },
   settings, glowMats, get fxOn() { return fxOn; }, get hasPost() { return !!post; }
