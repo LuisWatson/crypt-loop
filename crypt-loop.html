@@ -125,11 +125,23 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
 .total{display:flex;justify-content:space-between;align-items:baseline;border-top:3px solid var(--line);padding-top:10px;font-size:15px}
 .total b{font-family:var(--f-pixel);font-size:30px;color:var(--gold);font-variant-numeric:tabular-nums}
 @keyframes pop{from{opacity:.2;transform:translateY(4px)}to{opacity:1;transform:none}}
+#guide{grid-template:minmax(0,1fr)/minmax(0,1fr)}
+.panel.guide{box-sizing:border-box;justify-self:center;height:min(100%,680px);min-width:0;min-height:0;gap:12px}
+.guide .chips{gap:8px}
+.guide .chip{font-family:var(--f-body);font-size:13px;min-width:0;padding:7px 10px}
+.guidebody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;text-align:left;padding:4px}
+.guidebody:focus-visible{outline:3px solid var(--xp)}
+.guidebody > *{flex:none}
+.guidebody h3{margin:8px 0 0;font-size:14px;font-weight:500;color:var(--xp)}
+.gitem{background:var(--panel2);padding:9px 12px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.gitem b{display:block;font-family:var(--f-pixel);font-weight:400;font-size:13px;color:var(--gold)}
+.gitem small{display:block;font-size:12px;color:var(--dim)}
 @media (max-width:560px){
   .cards{grid-template-columns:1fr}
   .card{flex-direction:row;flex-wrap:wrap;justify-content:center}
   .cards.two .card{flex-direction:column}
   .panel{padding:18px}
+  .keyhint{display:none}
 }
 @media (prefers-reduced-motion:reduce){.toast{transition:none}.sum > *{animation:none}}
 </style>
@@ -158,7 +170,7 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
     <div class="row">
       <div class="col"><div>GOLD <span class="gold" id="goldtxt">0</span></div><div class="small" id="clstxt">MAGE</div></div>
       <div class="col c"><div>TOWN</div><div class="small" id="depthtxt">ลึกสุด: ชั้น 1</div></div>
-      <div class="right"><span class="small">WASD เดิน · E ใช้</span><button class="hudbtn" id="settingsbtn-town" type="button" aria-label="ตั้งค่า">SET</button></div>
+      <div class="right"><span class="small keyhint">WASD เดิน · E ใช้</span><button class="hudbtn" id="guidebtn-town" type="button">คู่มือ</button><button class="hudbtn" id="settingsbtn-town" type="button" aria-label="ตั้งค่า">SET</button></div>
     </div>
   </div>
   <button class="prompt" id="prompt" hidden></button>
@@ -178,7 +190,10 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
         <b>P / ESC</b><span>พักเกม</span>
       </div>
       <button class="btn" id="enterbtn"><span>เข้าเมือง</span></button>
-      <button class="btn ghost" id="settingsbtn-title" type="button"><span>ตั้งค่า</span></button>
+      <div class="btns">
+        <button class="btn ghost" id="guidebtn-title" type="button"><span>คู่มือ</span></button>
+        <button class="btn ghost" id="settingsbtn-title" type="button"><span>ตั้งค่า</span></button>
+      </div>
       <p class="note" id="titlenote"></p>
     </div>
   </div>
@@ -198,6 +213,7 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
       <h2>PAUSED</h2>
       <div class="btns">
         <button class="btn" id="resumebtn"><span>เล่นต่อ</span></button>
+        <button class="btn ghost" id="guidebtn-pause" type="button"><span>คู่มือ</span></button>
         <button class="btn ghost" id="settingsbtn-pause" type="button"><span>ตั้งค่า</span></button>
         <button class="btn ghost" id="giveupbtn"><span>ยอมแพ้ กลับเมือง</span></button>
       </div>
@@ -219,6 +235,15 @@ h2{font-family:var(--f-pixel);font-size:26px;margin:0;color:var(--xp);text-shado
     </div>
   </div>
   <div class="fps" id="fps" hidden></div>
+
+  <div class="screen" id="guide" hidden>
+    <div class="panel guide">
+      <h2>GUIDE BOOK</h2>
+      <div class="chips" id="guidetabs"></div>
+      <div class="guidebody" id="guidebody" tabindex="0"></div>
+      <button class="btn" id="guideclose" type="button"><span>ปิด (Esc)</span></button>
+    </div>
+  </div>
 
   <div class="screen" id="summary" hidden>
     <div class="panel">
@@ -1376,9 +1401,11 @@ addEventListener('keydown', e => {
   // sliders and checkboxes in Settings need their own arrow/Space handling
   const inInput = e.target && e.target.tagName === 'INPUT';
   if (!inInput && (k.startsWith('arrow') || k === ' ')) e.preventDefault();
+  if (mode === 'guide' && (k === 'arrowup' || k === 'arrowdown')) $('guidebody').scrollBy(0, k === 'arrowup' ? -60 : 60);
   if (e.repeat) { keys.add(k); return; }
   keys.add(k);
   if (k === 'escape' && mode === 'settings') { closeSettings(); return; }
+  if (k === 'escape' && mode === 'guide') { closeGuide(); return; }
   if (k === ' ') { if (mode === 'play') useSkill(); return; }
   if ((k === 'p' || k === 'escape') && (mode === 'play' || mode === 'pause')) togglePause();
   else if (k === 'escape' && mode === 'shop') closeShop();
@@ -1426,7 +1453,7 @@ host.addEventListener('pointercancel', endJoy);
 const ui = {
   xp: $('xpfill'), hp: $('hpfill'), hpT: $('hptext'), lvl: $('lvl'), time: $('time'), kills: $('kills'), floorlbl: $('floorlbl'),
   bossbar: $('bossbar'), bossfill: $('bossfill'), hurt: $('hurt'), toast: $('toast'),
-  relics: $('relics'), skill: $('skillbtn'), skcd: $('skcd'), skname: $('skname'), settings: $('settings'), fps: $('fps'),
+  relics: $('relics'), skill: $('skillbtn'), skcd: $('skcd'), skname: $('skname'), settings: $('settings'), guide: $('guide'), fps: $('fps'),
   dhud: $('dhud'), thud: $('thud'), gold: $('goldtxt'), clstxt: $('clstxt'), depthtxt: $('depthtxt'), prompt: $('prompt'), labels: $('labels'),
   title: $('title'), shop: $('shop'), shopbody: $('shopbody'), level: $('level'), pause: $('pause'), summary: $('summary'), cards: $('cards')
 };
@@ -1788,18 +1815,18 @@ function syncSettingsUi() {
   $('set-music').value = Math.round(settings.music * 100);
   $('set-sfx').value = Math.round(settings.sfx * 100);
 }
-// Settings is modal: the rest of #game goes inert so Tab + Enter cannot press a button behind it
-function setBehindSettings(inert) { for (const el of host.children) if (el !== ui.settings) el.inert = inert; }
+// Settings and the guide are modal: the rest of #game goes inert so Tab + Enter cannot press a button behind them
+function setBehind(screen, inert) { for (const el of host.children) if (el !== screen) el.inert = inert; }
 function openSettings() {
   if (mode === 'settings') return;
   settingsBack = mode; mode = 'settings';
   keys.clear(); resetJoy(); ui.prompt.hidden = true;
   syncSettingsUi();
   ui.settings.hidden = false;
-  setBehindSettings(true);
+  setBehind(ui.settings, true);
   $('setclose').focus();
 }
-function closeSettings() { ui.settings.hidden = true; setBehindSettings(false); mode = settingsBack; blurFocus(); }
+function closeSettings() { ui.settings.hidden = true; setBehind(ui.settings, false); mode = settingsBack; blurFocus(); }
 ui.settings.addEventListener('input', e => {
   const id = e.target.id;
   if (id === 'set-fx') settings.fx = e.target.checked;
@@ -1822,6 +1849,95 @@ function titleNote() {
 }
 titleNote();
 applySettings();
+
+/* ----- guide book ----- */
+// Names, costs and stats come from the data tables, so the book follows balance changes.
+// WEAPON_TH and FOE_TH exist only for the guide: add a line there for a new weapon or enemy.
+const WEAPON_TH = { bolt: 'ยิงลูกเวทใส่ศัตรูใกล้สุด', slash: 'ฟันเป็นแนวโค้งใส่ศัตรูใกล้ตัว', arrow: 'ยิงธนูระยะไกล ทะลุศัตรูได้' };
+const FOE_TH = {
+  slime: 'ศัตรูพื้นฐาน เดินเข้าหาตรงๆ',
+  bat: 'บินส่ายและข้ามเสาได้',
+  golem: 'ถึกและแทบไม่กระเด็น ล้มได้ทองเพิ่ม',
+  spitter: 'ชั้น 2 ขึ้นไป · ' + NEW_FOES.spitter[1],
+  imp: 'ชั้น 3 ขึ้นไป · ' + NEW_FOES.imp[1]
+};
+const gItem = (name, text, meta) => `<div class="gitem"><b>${name}</b>${text}${meta ? `<small>${meta}</small>` : ''}</div>`;
+const gCosts = x => Array.from({ length: x.max }, (_, l) => x.cost(l)).join(' / ');
+const gWho = u => u.cls ? u.cls.map(k => CLS[k].en).join(', ') : 'ทุกอาชีพ';
+const gPower = u => gItem(u.name, u.desc, `สูงสุด ${u.max} ครั้ง · ใช้ได้: ${gWho(u)}`);
+let guideTab = 'play', guideCls = save.cls, guideBack = 'title';
+const GUIDE_TABS = {
+  play: { th: 'วิธีเล่น', page: () =>
+    gItem('เป้าหมาย', `รอดให้ครบ ${fmt(BOSS_T)} แล้วล้มบอสเพื่อปลดล็อกชั้นถัดไป ตายหรือยอมแพ้ก็ยังได้ทองตามที่ทำได้`) +
+    gItem('WASD', 'เดิน (ใช้ปุ่มลูกศรหรือลากนิ้วบนจอก็ได้)') +
+    gItem('AUTO', 'ตัวละครโจมตีศัตรูใกล้สุดที่อยู่ในระยะเอง') +
+    gItem('SPACE', 'ท่าพิเศษของอาชีพ (มือถือ: ปุ่มมุมขวาล่าง)') +
+    gItem('E', 'ใช้อาคารในเมือง') +
+    gItem('P / ESC', 'พักเกม') +
+    gItem('1 / 2 / 3', 'เลือกการ์ดตอนเลเวลอัพหรือเปิดหีบ') +
+    gItem('GOLD', 'ได้จากศัตรูที่ล้ม เวลาที่รอด โกเล็ม อีลิท และโบนัสบอส คูณด้วยโบนัสของชั้น ถ้าชนะบอสจะคูณสองอีกครั้ง') },
+  cls: { th: 'อาชีพ', page: () => {
+    const k = guideCls, c = CLS[k], list = TALENTS[k], tl = save.tal[k];
+    return '<div class="chips">' + Object.keys(CLS).map(id => `<button class="chip ${id === k ? 'sel' : ''}" type="button" data-cls="${id}" aria-pressed="${id === k}">${CLS[id].en}</button>`).join('') + '</div>' +
+      gItem(c.en, `${c.th} · ${c.desc}`, `HP ${c.hp} · SPD ${c.speed} · DMG ${c.dmg} · RATE ${c.rate} · ${save.unlocked[k] ? 'ปลดล็อกแล้ว' : `ปลดล็อกที่กิลด์ ${c.cost} ทอง`}`) +
+      gItem('ATTACK', WEAPON_TH[c.weapon] || c.weapon) +
+      gItem(c.skill.en, c.skill.th, `ปุ่ม Space · คูลดาวน์ ${c.skill.cd} วินาที`) +
+      '<h3>พลังเฉพาะอาชีพ (สุ่มได้ตอนเลเวลอัพ)</h3>' +
+      UPG.filter(u => u.cls && u.cls.includes(k)).map(gPower).join('') +
+      '<h3>ทาเลนต์ (ซื้อที่กิลด์)</h3>' +
+      list.map(t => gItem(t.name, t.desc, `เลเวล ${tl[t.id] || 0}/${t.max} · ราคา ${gCosts(t)} ทอง${t.req ? ' · ต้องมี ' + list.find(x => x.id === t.req).name + ' ก่อน' : ''}`)).join('');
+  } },
+  town: { th: 'เมือง', page: () =>
+    Object.entries(META).map(([id, m]) => gItem(m.en, `${m.th} · ${m.desc}`, `เลเวล ${save.up[id]}/${m.max} · ราคา ${gCosts(m)} ทอง`)).join('') +
+    gItem('GUILD', 'กิลด์ · เลือกอาชีพ ปลดล็อกอาชีพ ซื้อทาเลนต์ และลบเซฟ') +
+    gItem('PORTAL', 'ประตูมิติ · เลือกชั้นแล้วลงสุสาน') },
+  power: { th: 'พลัง', page: () =>
+    '<h3>เก็บคริสตัลให้เลเวลอัพ แล้วเลือกพลัง 1 จาก 3</h3>' + UPG.map(gPower).join('') },
+  relic: { th: 'ของวิเศษ', page: () =>
+    `<h3>หีบแรกโผล่ที่ ${fmt(CHEST_FIRST)} ใบถัดไปโผล่ ${CHEST_EVERY} วินาทีหลังเปิดใบก่อน (หยุดนับเมื่อบอสมา) เลือก 1 จาก 3 และไม่ได้ชิ้นซ้ำในรอบเดียว</h3>` +
+    RELICS.map(r => gItem(r.name, r.desc)).join('') },
+  foe: { th: 'ศัตรูและบอส', page: () =>
+    '<h3>ศัตรู (HP พื้นฐานจะเพิ่มตามเวลาและความลึกของชั้น)</h3>' +
+    Object.entries(DEF).filter(([k]) => k !== 'boss').map(([k, d]) => gItem(k.toUpperCase(), FOE_TH[k] || '', `HP ${d.hp} · ดาเมจ ${d.dmg} · XP ${d.xp}`)).join('') +
+    gItem('ELITE', NEW_FOES.elite[1]) +
+    '<h3>ชั้นของสุสาน</h3>' +
+    FLOORS.map((f, i) => {
+      const n = i + 1, b = bossFor(n);
+      return gItem(`FLOOR ${n}`, f.th + (n === FLOORS.length ? ' (ชั้นที่ลึกกว่านี้ถึกและได้ทองมากขึ้นอีก)' : ''), `ศัตรูถึก ×${floorHp(n).toFixed(1)} · ทอง ×${floorGold(n).toFixed(1)} · ${b.en} HP ${Math.round(b.hp * floorHp(n))}`);
+    }).join('') +
+    `<h3>บอส (โผล่ที่ ${fmt(BOSS_T)})</h3>` +
+    BOSSES.map(b => gItem(b.en, b.th, b.intro)).join('') }
+};
+const guideTabsEl = $('guidetabs'), guideBodyEl = $('guidebody');
+guideTabsEl.innerHTML = Object.entries(GUIDE_TABS).map(([id, t]) => `<button class="chip" type="button" data-tab="${id}">${t.th}</button>`).join('');
+function renderGuide() {
+  for (const b of guideTabsEl.children) {
+    const on = b.dataset.tab === guideTab;
+    b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on);
+  }
+  guideBodyEl.innerHTML = GUIDE_TABS[guideTab].page();
+}
+function openGuide() {
+  if (mode === 'guide') return;
+  guideBack = mode; mode = 'guide'; guideCls = save.cls;
+  keys.clear(); resetJoy(); ui.prompt.hidden = true;
+  renderGuide();
+  ui.guide.hidden = false; guideBodyEl.scrollTop = 0;
+  setBehind(ui.guide, true);
+  guideTabsEl.querySelector('.sel').focus();
+}
+function closeGuide() { ui.guide.hidden = true; setBehind(ui.guide, false); mode = guideBack; blurFocus(); }
+ui.guide.addEventListener('click', e => {
+  const b = e.target.closest('[data-tab],[data-cls]');
+  if (!b) return;
+  if (b.dataset.tab) { guideTab = b.dataset.tab; renderGuide(); guideBodyEl.scrollTop = 0; }
+  else {
+    guideCls = b.dataset.cls; renderGuide();
+    guideBodyEl.querySelector('[data-cls].sel').focus(); // re-rendering dropped the focused chip
+  }
+});
+for (const id of ['guidebtn-title', 'guidebtn-town', 'guidebtn-pause']) $(id).addEventListener('click', openGuide);
+$('guideclose').addEventListener('click', closeGuide);
 
 /* ================= update ================= */
 const tmp = { x: 0, z: 0 };
